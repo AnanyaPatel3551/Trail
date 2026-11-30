@@ -11,13 +11,20 @@ import {
 import { getSealCode } from '../store/chain';
 import BiText from './BiText';
 
-export default function Complaint({ entries, stats, chainVerified, language }) {
+export default function Complaint({
+  entries,
+  entriesLoaded = true,
+  stats,
+  chainVerified,
+  language,
+}) {
   const navigate = useNavigate();
   const [platform, setPlatform] = useState(COMPLAINT_PLATFORMS[0]);
   const [letterText, setLetterText] = useState(() =>
     buildComplaintText(entries, stats, chainVerified, COMPLAINT_PLATFORMS[0])
   );
   const [loadingLetter, setLoadingLetter] = useState(false);
+  const [offlineFallback, setOfflineFallback] = useState(false);
   const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
@@ -25,11 +32,18 @@ export default function Complaint({ entries, stats, chainVerified, language }) {
     const fallbackText = buildComplaintText(entries, stats, chainVerified, platform);
     setLetterText(fallbackText);
 
+    if (entries.length === 0) {
+      setOfflineFallback(false);
+      return undefined;
+    }
+
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setOfflineFallback(true);
       return undefined;
     }
 
     setLoadingLetter(true);
+    setOfflineFallback(false);
     fetch('/api/complaint', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -42,10 +56,14 @@ export default function Complaint({ entries, stats, chainVerified, language }) {
       .then((data) => {
         if (active && typeof data?.text === 'string' && data.text.trim()) {
           setLetterText(data.text);
+          setOfflineFallback(false);
         }
       })
       .catch(() => {
-        if (active) setLetterText(fallbackText);
+        if (active) {
+          setLetterText(fallbackText);
+          setOfflineFallback(true);
+        }
       })
       .finally(() => {
         if (active) setLoadingLetter(false);
@@ -197,6 +215,31 @@ export default function Complaint({ entries, stats, chainVerified, language }) {
           </div>
         </div>
 
+        {offlineFallback ? (
+          <div className="no-print mb-3 rounded-recorder border border-event-waiting/40 bg-surface px-3 py-2 text-xs text-event-waiting">
+            <span className="font-semibold">
+              {language === 'deva'
+                ? 'ऑफ़लाइन मोड: लोकल टेम्पलेट तैयार है'
+                : 'Offline mode: local template tayyar hai'}
+            </span>
+            <span className="block text-[11px] text-muted">
+              Server unreachable — using offline template letter
+            </span>
+          </div>
+        ) : null}
+
+        {entriesLoaded && entries.length === 0 ? (
+          <div className="rounded-recorder border border-border bg-surface p-5 text-center">
+            <BiText
+              hi="Complaint ke liye koi clip nahi hai"
+              hiDeva="शिकायत के लिए कोई क्लिप नहीं है"
+              en="Record at least one shift stop before generating a complaint letter"
+              language={language}
+              hiClassName="text-base font-semibold text-text"
+              enClassName="text-xs text-muted mt-1"
+            />
+          </div>
+        ) : (
         <article className="print-paper rounded-recorder border border-[#D4CFC4] bg-[#F4F1EA] p-4 text-[#121417]">
           <div className="flex items-start justify-between border-b border-[#D4CFC4] pb-3">
             <div>
@@ -269,6 +312,7 @@ export default function Complaint({ entries, stats, chainVerified, language }) {
             </div>
           </div>
         </article>
+        )}
       </div>
 
       <div className="no-print grid shrink-0 grid-cols-3 gap-2 border-t border-border bg-bg px-4 py-3">

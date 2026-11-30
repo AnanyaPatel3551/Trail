@@ -148,7 +148,7 @@ export function listen({
         return;
       }
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        finish({ unsupported: true, reason: event.error });
+        finish({ unsupported: true, permissionDenied: true, reason: event.error });
         return;
       }
       const text = (finalTranscript || latestInterim).trim();

@@ -233,15 +233,52 @@ export default function Settings({
           </div>
 
           <div className="divide-y divide-border border-t border-border">
-            <div className="flex min-h-tap items-center justify-between py-2">
-              <span className="font-mono text-xs text-text">ANTHROPIC_API_KEY</span>
-              {renderKeyStatus(Boolean(health.keys?.anthropic))}
+            <div className="py-3">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs text-text">ANTHROPIC_API_KEY</span>
+                {renderKeyStatus(Boolean(health.keys?.anthropic))}
+              </div>
+              <p className="mt-1 text-xs leading-snug text-muted">
+                {language === 'deva'
+                  ? 'Claude AI से सटीक एंट्री और कस्टम इंग्लिश शिकायत पत्र बनाता है।'
+                  : 'Claude AI se behtar extraction aur custom English complaint letter milta hai.'}
+              </p>
+              <p className="text-[11px] text-muted/80">
+                Adds Claude Haiku extraction &amp; tailored English letters (rules work offline without it).
+              </p>
             </div>
-            <div className="flex min-h-tap items-center justify-between py-2">
-              <span className="font-mono text-xs text-text">SARVAM_API_KEY</span>
-              {renderKeyStatus(Boolean(health.keys?.sarvam))}
+
+            <div className="py-3">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs text-text">SARVAM_API_KEY</span>
+                {renderKeyStatus(Boolean(health.keys?.sarvam))}
+              </div>
+              <p className="mt-1 text-xs leading-snug text-muted">
+                {language === 'deva'
+                  ? 'सरवम से भारतीय भाषाओं की आवाज़ पहचान बेहतर होती है।'
+                  : 'Sarvam se Hindi aur Indian bhasha speech support aur tez hota hai.'}
+              </p>
+              <p className="text-[11px] text-muted/80">
+                Adds Sarvam Indian-language speech support (browser hi-IN speech works without it).
+              </p>
             </div>
           </div>
+
+          {health.error ? (
+            <div
+              role="alert"
+              className="mt-2 rounded-lg border border-event-penalty/40 bg-bg px-3 py-2 text-xs text-event-penalty"
+            >
+              <p className="font-semibold">
+                {language === 'deva'
+                  ? 'सर्वर से संपर्क नहीं हो पाया'
+                  : 'Server se sampark nahi ho paya'}
+              </p>
+              <p className="text-[11px] text-muted">
+                Offline or server unreachable — key check unavailable
+              </p>
+            </div>
+          ) : null}
         </section>
 
         <div className="space-y-2.5">

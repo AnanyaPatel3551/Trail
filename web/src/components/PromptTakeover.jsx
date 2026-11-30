@@ -8,8 +8,10 @@ import {
   IndianRupee,
   Send,
   Mic,
+  MicOff,
   Volume2,
   SkipForward,
+  Lock,
 } from 'lucide-react';
 import { EVENT_TYPES, formatTime12h } from '../data/sample';
 import { CONVERSATION_STATES } from '../voice/conversation';
@@ -51,6 +53,7 @@ export default function PromptTakeover({
     promptTextDeva,
     interimTranscript,
     unsupportedSpeech,
+    micDenied,
     correctionMode,
   } = conversation;
 
@@ -62,12 +65,14 @@ export default function PromptTakeover({
 
   const [bars, setBars] = useState(() => computeIdleBars(0));
   const [micActive, setMicActive] = useState(false);
+  const [localMicDenied, setLocalMicDenied] = useState(false);
   const [typedText, setTypedText] = useState('');
 
   useEffect(() => {
     if (!isVisible) {
       setTypedText('');
       setMicActive(false);
+      setLocalMicDenied(false);
       return undefined;
     }
 
@@ -94,6 +99,7 @@ export default function PromptTakeover({
             mediaStream.getTracks().forEach((t) => t.stop());
             return;
           }
+          setLocalMicDenied(false);
           stream = mediaStream;
           const AudioContextClass = window.AudioContext || window.webkitAudioContext;
           audioCtx = new AudioContextClass();
@@ -131,7 +137,13 @@ export default function PromptTakeover({
           };
           renderMicFrame();
         })
-        .catch(() => {
+        .catch((err) => {
+          if (
+            !cancelled &&
+            (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError')
+          ) {
+            setLocalMicDenied(true);
+          }
           if (!cancelled) startIdleWave();
         });
     } else {
@@ -150,34 +162,44 @@ export default function PromptTakeover({
 
   if (!isVisible) return null;
 
-  const statusLabel = recallItem
-    ? `END-OF-SHIFT RECALL · ${recallProgress.index + 1}/${recallProgress.total}`
-    : {
-        [CONVERSATION_STATES.ASKING]: 'ASKING · SPEAKING PROMPT',
-        [CONVERSATION_STATES.LISTENING]: correctionMode
-          ? 'LISTENING · CORRECTION'
-          : 'LISTENING · HI-IN (8S)',
-        [CONVERSATION_STATES.RETRY]: 'RETRY 1/1 · SPEAKING',
-        [CONVERSATION_STATES.UNDERSTANDING]: 'UNDERSTANDING · PARSING',
-      }[phase];
+  const isPermissionBlocked = micDenied || localMicDenied;
 
-  const headline = recallItem
+  const statusLabel = isPermissionBlocked
+    ? 'MIC PERMISSION DENIED'
+    : recallItem
+      ? `END-OF-SHIFT RECALL · ${recallProgress.index + 1}/${recallProgress.total}`
+      : {
+          [CONVERSATION_STATES.ASKING]: 'ASKING · SPEAKING PROMPT',
+          [CONVERSATION_STATES.LISTENING]: correctionMode
+            ? 'LISTENING · CORRECTION'
+            : 'LISTENING · HI-IN (8S)',
+          [CONVERSATION_STATES.RETRY]: 'RETRY 1/1 · SPEAKING',
+          [CONVERSATION_STATES.UNDERSTANDING]: 'UNDERSTANDING · PARSING',
+        }[phase];
+
+  const headline = isPermissionBlocked
     ? language === 'deva'
-      ? `${formatTime12h(recallItem.time)} पर ${recallItem.place} पर क्या हुआ था?`
-      : `${formatTime12h(recallItem.time)} pe ${recallItem.place} par kya hua tha?`
-    : language === 'deva'
-      ? promptTextDeva
-      : promptText;
+      ? 'माइक की अनुमति बंद है'
+      : 'Mic ki anumati band hai'
+    : recallItem
+      ? language === 'deva'
+        ? `${formatTime12h(recallItem.time)} पर ${recallItem.place} पर क्या हुआ था?`
+        : `${formatTime12h(recallItem.time)} pe ${recallItem.place} par kya hua tha?`
+      : language === 'deva'
+        ? promptTextDeva
+        : promptText;
 
-  const subline = recallItem
-    ? recallItem.transcript
-      ? `Heard earlier: "${recallItem.transcript}"`
-      : 'Skipped stop — clarify before closing shift'
-    : phase === CONVERSATION_STATES.RETRY
-      ? "Didn't catch that clearly, please speak once more"
-      : correctionMode
-        ? 'Tell me the right details'
-        : "You've been stopped for 22 mins, what happened?";
+  const subline = isPermissionBlocked
+    ? 'Microphone permission is blocked — allow it or tap an event button below'
+    : recallItem
+      ? recallItem.transcript
+        ? `Heard earlier: "${recallItem.transcript}"`
+        : 'Skipped stop — clarify before closing shift'
+      : phase === CONVERSATION_STATES.RETRY
+        ? "Didn't catch that clearly, please speak once more"
+        : correctionMode
+          ? 'Tell me the right details'
+          : "You've been stopped for 22 mins, what happened?";
 
   const handleTextSubmit = (e) => {
     e.preventDefault();
@@ -236,120 +258,171 @@ export default function PromptTakeover({
         <h2 className="text-[26px] font-bold leading-tight text-bg">{headline}</h2>
         <p className="mt-1 text-xs font-semibold text-bg/85">{subline}</p>
 
-        <div className="mt-4 rounded-recorder border border-bg/25 bg-bg/10 p-3.5">
-          <div className="mb-2 flex items-center justify-between font-mono text-[10px] font-bold uppercase tracking-wider text-bg/80">
-            <span className="flex items-center gap-1.5">
-              {phase === CONVERSATION_STATES.ASKING || phase === CONVERSATION_STATES.RETRY ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <Mic className="h-3.5 w-3.5" />
-              )}
-              {micActive ? 'MIC LIVE · ANALYSER' : 'WAVEFORM STANDBY'}
-            </span>
-            <span className="uppercase">{phase}</span>
-          </div>
+        {isPermissionBlocked ? (
+          <div className="mt-4 rounded-recorder border border-border bg-bg p-4 text-text">
+            <div className="flex items-center gap-2 text-brand">
+              <MicOff className="h-4 w-4 shrink-0" />
+              <span className="font-mono text-xs font-bold uppercase tracking-wider">
+                HOW TO ALLOW MICROPHONE
+              </span>
+            </div>
 
-          <div
-            aria-label="Live voice waveform"
-            className="flex h-16 items-center justify-between gap-1"
-          >
-            {bars.map((height, idx) => (
-              <span
-                key={idx}
-                className="w-1.5 rounded-full bg-bg transition-[height] duration-75"
-                style={{ height: `${height}%` }}
-              />
-            ))}
-          </div>
+            <ol className="mt-2.5 space-y-2 text-xs leading-snug text-text">
+              <li className="flex items-start gap-2">
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-event-waiting" />
+                <span>
+                  {language === 'deva'
+                    ? 'ब्राउज़र एड्रेस बार में Lock / Site settings आइकन दबाएँ।'
+                    : 'Address bar mein Lock / Site settings icon par tap karein.'}{' '}
+                  <span className="text-muted">
+                    (Tap the lock/site icon next to the URL)
+                  </span>
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Mic className="mt-0.5 h-3.5 w-3.5 shrink-0 text-event-payment" />
+                <span>
+                  {language === 'deva'
+                    ? 'Microphone को Allow करें और पेज रीलोड करें।'
+                    : "Microphone ko 'Allow' karein aur reload karein."}{' '}
+                  <span className="text-muted">(Set Microphone → Allow)</span>
+                </span>
+              </li>
+            </ol>
 
-          <div className="mt-3 min-h-[44px] rounded-lg bg-bg px-3 py-2 text-sm text-text">
-            {interimTranscript ? (
-              <p className="leading-snug">“{interimTranscript}”</p>
-            ) : (
-              <p className="font-mono text-xs text-muted">
-                {phase === CONVERSATION_STATES.UNDERSTANDING
-                  ? 'Extracting place, order & wait time...'
-                  : unsupportedSpeech
-                    ? 'SpeechRecognition unavailable — type below'
-                    : phase === CONVERSATION_STATES.LISTENING
-                      ? 'Listening in hi-IN... speak now'
-                      : 'Preparing microphone...'}
-              </p>
-            )}
-          </div>
-
-          {unsupportedSpeech ? (
-            <form onSubmit={handleTextSubmit} className="mt-2.5 flex gap-2">
+            <form onSubmit={handleTextSubmit} className="mt-3 flex gap-2">
               <input
                 type="text"
                 value={typedText}
                 onChange={(e) => setTypedText(e.target.value)}
-                placeholder="Type what happened or 'aaj ka hisaab'..."
-                className="min-h-tap flex-1 rounded-recorder border border-bg/30 bg-bg px-3 text-sm text-text placeholder:text-muted"
+                placeholder="Type what happened instead..."
+                className="min-h-tap flex-1 rounded-recorder border border-border bg-surface px-3 text-sm text-text placeholder:text-muted"
               />
               <button
                 type="submit"
                 aria-label="Submit typed explanation"
-                className="flex min-h-tap min-w-tap items-center justify-center rounded-recorder bg-bg px-3.5 text-brand"
+                className="flex min-h-tap min-w-tap items-center justify-center rounded-recorder bg-brand px-3.5 text-bg"
               >
                 <Send className="h-5 w-5" />
               </button>
             </form>
-          ) : phase === CONVERSATION_STATES.LISTENING ? (
-            <div className="mt-2.5 flex gap-2">
-              <button
-                type="button"
-                onClick={onFinishListeningEarly}
-                className="min-h-tap flex-1 rounded-recorder bg-bg px-3 py-2 text-sm font-bold text-text"
-              >
-                {interimTranscript ? 'Bolna ho gaya · Done' : 'Stop listening'}
-              </button>
-              {demoMode ? (
+          </div>
+        ) : (
+          <div className="mt-4 rounded-recorder border border-bg/25 bg-bg/10 p-3.5">
+            <div className="mb-2 flex items-center justify-between font-mono text-[10px] font-bold uppercase tracking-wider text-bg/80">
+              <span className="flex items-center gap-1.5">
+                {phase === CONVERSATION_STATES.ASKING || phase === CONVERSATION_STATES.RETRY ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Mic className="h-3.5 w-3.5" />
+                )}
+                {micActive ? 'MIC LIVE · ANALYSER' : 'WAVEFORM STANDBY'}
+              </span>
+              <span className="uppercase">{phase}</span>
+            </div>
+
+            <div
+              aria-label="Live voice waveform"
+              className="flex h-16 items-center justify-between gap-1"
+            >
+              {bars.map((height, idx) => (
+                <span
+                  key={idx}
+                  className="w-1.5 rounded-full bg-bg transition-[height] duration-75"
+                  style={{ height: `${height}%` }}
+                />
+              ))}
+            </div>
+
+            <div className="mt-3 min-h-[44px] rounded-lg bg-bg px-3 py-2 text-sm text-text">
+              {interimTranscript ? (
+                <p className="leading-snug">“{interimTranscript}”</p>
+              ) : (
+                <p className="font-mono text-xs text-muted">
+                  {phase === CONVERSATION_STATES.UNDERSTANDING
+                    ? 'Extracting place, order & wait time...'
+                    : unsupportedSpeech
+                      ? 'SpeechRecognition unavailable — type below'
+                      : phase === CONVERSATION_STATES.LISTENING
+                        ? 'Listening in hi-IN... speak now'
+                        : 'Preparing microphone...'}
+                </p>
+              )}
+            </div>
+
+            {unsupportedSpeech ? (
+              <form onSubmit={handleTextSubmit} className="mt-2.5 flex gap-2">
+                <input
+                  type="text"
+                  value={typedText}
+                  onChange={(e) => setTypedText(e.target.value)}
+                  placeholder="Type what happened or 'aaj ka hisaab'..."
+                  className="min-h-tap flex-1 rounded-recorder border border-bg/30 bg-bg px-3 text-sm text-text placeholder:text-muted"
+                />
+                <button
+                  type="submit"
+                  aria-label="Submit typed explanation"
+                  className="flex min-h-tap min-w-tap items-center justify-center rounded-recorder bg-bg px-3.5 text-brand"
+                >
+                  <Send className="h-5 w-5" />
+                </button>
+              </form>
+            ) : phase === CONVERSATION_STATES.LISTENING ? (
+              <div className="mt-2.5 flex gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    onSubmitText(
-                      'Meghana Foods Koramangala mein order 4417 ke liye 22 minute se khada hoon.'
-                    )
-                  }
-                  className="min-h-tap rounded-recorder border border-bg/40 bg-bg/15 px-3 py-2 font-mono text-xs font-bold text-bg"
+                  onClick={onFinishListeningEarly}
+                  className="min-h-tap flex-1 rounded-recorder bg-bg px-3 py-2 text-sm font-bold text-text"
                 >
-                  Demo voice
+                  {interimTranscript ? 'Bolna ho gaya · Done' : 'Stop listening'}
                 </button>
-              ) : null}
-            </div>
-          ) : null}
+                {demoMode ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSubmitText(
+                        'Meghana Foods Koramangala mein order 4417 ke liye 22 minute se khada hoon.'
+                      )
+                    }
+                    className="min-h-tap rounded-recorder border border-bg/40 bg-bg/15 px-3 py-2 font-mono text-xs font-bold text-bg"
+                  >
+                    Demo voice
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
 
-          {demoMode && phase === CONVERSATION_STATES.LISTENING ? (
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={onSimulateUnclear}
-                className="font-mono text-[11px] font-semibold text-bg/85 underline"
-              >
-                Simulate unclear
-              </button>
-              {!recallItem ? (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onSubmitText('aaj ka hisaab')}
-                    className="font-mono text-[11px] font-semibold text-bg/85 underline"
-                  >
-                    Cmd: Hisaab
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSubmitText('complaint banao')}
-                    className="font-mono text-[11px] font-semibold text-bg/85 underline"
-                  >
-                    Cmd: Complaint
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+            {demoMode && phase === CONVERSATION_STATES.LISTENING ? (
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={onSimulateUnclear}
+                  className="font-mono text-[11px] font-semibold text-bg/85 underline"
+                >
+                  Simulate unclear
+                </button>
+                {!recallItem ? (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSubmitText('aaj ka hisaab')}
+                      className="font-mono text-[11px] font-semibold text-bg/85 underline"
+                    >
+                      Cmd: Hisaab
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSubmitText('complaint banao')}
+                      className="font-mono text-[11px] font-semibold text-bg/85 underline"
+                    >
+                      Cmd: Complaint
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
 
       <div>

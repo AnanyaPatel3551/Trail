@@ -4,7 +4,7 @@ import { EVENT_TYPES, buildHisaabSpokenSummary } from '../data/sample';
 import { speak } from '../voice/speak';
 import BiText from './BiText';
 
-export default function Hisaab({ entries, stats, language }) {
+export default function Hisaab({ entries, entriesLoaded = true, stats, language }) {
   const navigate = useNavigate();
 
   const breakdown = Object.values(EVENT_TYPES)
@@ -90,49 +90,64 @@ export default function Hisaab({ entries, stats, language }) {
         </section>
 
         <section className="rounded-recorder border border-border bg-surface p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <BiText
-              hi="Har tarah ki ghatna"
-              hiDeva="हर तरह की घटना"
-              en="Breakdown by event type"
-              language={language}
-              hiClassName="text-base font-semibold text-text leading-tight"
-              enClassName="text-xs text-muted"
-            />
-            <span className="font-mono text-xs text-muted">COUNT / LOSS</span>
-          </div>
+          {entriesLoaded && entries.length === 0 ? (
+            <div className="py-3 text-center">
+              <BiText
+                hi="Aaj abhi tak koi entry nahi"
+                hiDeva="आज अभी तक कोई एंट्री नहीं"
+                en="No incidents recorded yet — Shift screen par mic dabayein"
+                language={language}
+                hiClassName="text-base font-semibold text-text"
+                enClassName="text-xs text-muted mt-1"
+              />
+            </div>
+          ) : (
+            <>
+              <div className="mb-3 flex items-center justify-between">
+                <BiText
+                  hi="Har tarah ki ghatna"
+                  hiDeva="हर तरह की घटना"
+                  en="Breakdown by event type"
+                  language={language}
+                  hiClassName="text-base font-semibold text-text leading-tight"
+                  enClassName="text-xs text-muted"
+                />
+                <span className="font-mono text-xs text-muted">COUNT / LOSS</span>
+              </div>
 
-          <div className="space-y-3.5">
-            {breakdown.map((item) => {
-              const widthPct =
-                item.count === 0
-                  ? 0
-                  : Math.max(12, Math.round((item.count / maxCount) * 100));
-              return (
-                <div key={item.id}>
-                  <div className="flex items-baseline justify-between text-sm">
-                    <span className="font-medium text-text">
-                      {language === 'deva' ? item.hiDeva : item.hi}{' '}
-                      <span className="text-xs text-muted">/ {item.en}</span>
-                    </span>
-                    <span className="font-mono text-xs text-muted">
-                      {item.count}x · {item.minutes}m
-                      {item.amount > 0 ? ` · ₹${item.amount}` : ''}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-bg">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${widthPct}%`,
-                        backgroundColor: item.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+              <div className="space-y-3.5">
+                {breakdown.map((item) => {
+                  const widthPct =
+                    item.count === 0
+                      ? 0
+                      : Math.max(12, Math.round((item.count / maxCount) * 100));
+                  return (
+                    <div key={item.id}>
+                      <div className="flex items-baseline justify-between text-sm">
+                        <span className="font-medium text-text">
+                          {language === 'deva' ? item.hiDeva : item.hi}{' '}
+                          <span className="text-xs text-muted">/ {item.en}</span>
+                        </span>
+                        <span className="font-mono text-xs text-muted">
+                          {item.count}x · {item.minutes}m
+                          {item.amount > 0 ? ` · ₹${item.amount}` : ''}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-bg">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${widthPct}%`,
+                            backgroundColor: item.color,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </section>
       </div>
 

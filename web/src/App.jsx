@@ -55,6 +55,7 @@ function TrailApp() {
   const [language, setLanguage] = useState('hinglish');
   const [demoMode, setDemoMode] = useState(true);
   const [entries, setEntries] = useState([]);
+  const [entriesLoaded, setEntriesLoaded] = useState(false);
   const [chainStatus, setChainStatus] = useState({ ok: true, brokenAt: null });
   const [conversation, dispatch] = useReducer(
     conversationReducer,
@@ -115,6 +116,7 @@ function TrailApp() {
     seedEntriesIfEmpty(INITIAL_ENTRY_TEMPLATES).then(async (loaded) => {
       if (!active) return;
       setEntries(loaded);
+      setEntriesLoaded(true);
       const status = await verifyChain(loaded);
       if (active) setChainStatus(status);
       await syncPendingStamps(loaded);
@@ -260,7 +262,10 @@ function TrailApp() {
       }).then((res) => {
         if (cancelled || res.cancelled) return;
         if (res.unsupported) {
-          dispatch({ type: 'SPEECH_UNSUPPORTED' });
+          dispatch({
+            type: 'SPEECH_UNSUPPORTED',
+            permissionDenied: Boolean(res.permissionDenied),
+          });
           return;
         }
         if (res.transcript?.trim()) {
@@ -606,6 +611,7 @@ function TrailApp() {
             <>
               <Tape
                 entries={entries}
+                entriesLoaded={entriesLoaded}
                 chainStatus={chainStatus}
                 onVerifyChain={handleVerifyChain}
                 language={language}
@@ -618,7 +624,12 @@ function TrailApp() {
           path="/hisaab"
           element={
             <>
-              <Hisaab entries={entries} stats={stats} language={language} />
+              <Hisaab
+                entries={entries}
+                entriesLoaded={entriesLoaded}
+                stats={stats}
+                language={language}
+              />
               <BottomNav language={language} />
             </>
           }
@@ -629,6 +640,7 @@ function TrailApp() {
             <>
               <Complaint
                 entries={entries}
+                entriesLoaded={entriesLoaded}
                 stats={stats}
                 chainVerified={chainStatus.ok}
                 language={language}

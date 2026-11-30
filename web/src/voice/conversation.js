@@ -165,6 +165,7 @@ export const initialConversationState = {
   retried: false,
   correctionMode: false,
   unsupportedSpeech: false,
+  micDenied: false,
   draft: null,
 };
 
@@ -200,6 +201,7 @@ export function conversationReducer(state, action) {
       return {
         ...state,
         unsupportedSpeech: true,
+        micDenied: Boolean(action.permissionDenied),
       };
 
     case 'LISTEN_SUCCESS': {

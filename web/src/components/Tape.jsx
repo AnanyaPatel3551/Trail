@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
-import { ShieldCheck, CheckCircle2, AlertOctagon } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ShieldCheck, CheckCircle2, AlertOctagon, Disc3 } from 'lucide-react';
 import { EVENT_TYPES, formatTime12h } from '../data/sample';
 import { getSealCode } from '../store/chain';
 import BiText from './BiText';
 
 export default function Tape({
   entries,
+  entriesLoaded = true,
   chainStatus,
   onVerifyChain,
   language,
 }) {
+  const navigate = useNavigate();
   const [verifying, setVerifying] = useState(false);
   const [scanIndex, setScanIndex] = useState(-1);
 
@@ -93,6 +96,28 @@ export default function Tape({
       ) : null}
 
       <div className="flex-1 overflow-y-auto px-4 py-4">
+        {!entriesLoaded ? null : reversedEntries.length === 0 ? (
+          <div className="rounded-recorder border border-border bg-surface p-5 text-center">
+            <Disc3 className="mx-auto h-8 w-8 text-muted" />
+            <div className="mt-3">
+              <BiText
+                hi="Abhi koi clip record nahi hui"
+                hiDeva="अभी कोई क्लिप रिकॉर्ड नहीं हुई"
+                en="No clips recorded yet — tap mic on Shift to record proof"
+                language={language}
+                hiClassName="text-base font-semibold text-text"
+                enClassName="text-xs text-muted mt-1"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="mt-4 min-h-tap rounded-recorder bg-brand px-5 py-2.5 text-sm font-bold text-bg"
+            >
+              {language === 'deva' ? 'शिफ़्ट पर जाएँ · Shift' : 'Shift par jayein · Home'}
+            </button>
+          </div>
+        ) : (
         <div className="relative pl-14">
           <div
             aria-hidden="true"
@@ -193,6 +218,7 @@ export default function Tape({
             })}
           </div>
         </div>
+        )}
       </div>
     </div>
   );
