@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "concurrently -n web,server -c cyan,green \"npm --prefix web run dev\" \"node --watch server/index.js\"",
     "build": "npm --prefix web run build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "test": "vitest run"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0"
+    "concurrently": "^9.1.0",
+    "vitest": "^5.1.2"
   }
 }

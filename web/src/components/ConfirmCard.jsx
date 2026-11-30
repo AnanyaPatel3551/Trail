@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Check, Pencil, Mic, MapPin, Hash, Clock, Tag } from 'lucide-react';
+import {
+  Check,
+  Pencil,
+  Mic,
+  MapPin,
+  Hash,
+  IndianRupee,
+  Tag,
+} from 'lucide-react';
 import { EVENT_TYPES } from '../data/sample';
 import BiText from './BiText';
 
@@ -22,7 +30,14 @@ export default function ConfirmCard({
 
   if (!isOpen || !draft || !form) return null;
 
-  const meta = EVENT_TYPES[form.type] || EVENT_TYPES.waiting;
+  const meta = EVENT_TYPES[form.type] || EVENT_TYPES.other;
+  const displayOrder = form.orderId || form.order || null;
+  const displayAmount =
+    form.amount !== null && form.amount !== undefined
+      ? form.amount
+      : form.amountInr || null;
+  const displayPlace = form.place || 'GPS stop pending';
+  const displayNote = form.note || form.transcript || '';
 
   const chips = [
     {
@@ -36,7 +51,7 @@ export default function ConfirmCard({
     {
       key: 'place',
       label: 'PLACE',
-      value: form.place,
+      value: displayPlace,
       Icon: MapPin,
       accent: '#F2EFE9',
       delay: '180ms',
@@ -44,19 +59,23 @@ export default function ConfirmCard({
     {
       key: 'order',
       label: 'ORDER',
-      value: `#${form.order}`,
+      value: displayOrder ? `#${displayOrder}` : 'Not stated',
       Icon: Hash,
       accent: '#F2EFE9',
       delay: '300ms',
     },
-    {
-      key: 'duration',
-      label: 'DURATION',
-      value: `${form.durationMin}m`,
-      Icon: Clock,
-      accent: '#F5B700',
-      delay: '420ms',
-    },
+    ...(displayAmount !== null && displayAmount > 0
+      ? [
+          {
+            key: 'amount',
+            label: 'AMOUNT',
+            value: `₹${displayAmount}`,
+            Icon: IndianRupee,
+            accent: '#FF5F1F',
+            delay: '420ms',
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -95,15 +114,25 @@ export default function ConfirmCard({
           </div>
         </div>
 
-        {voiceHint ? (
-          <div className="mt-3 flex items-center gap-2 rounded-lg border border-brand/40 bg-bg px-3 py-1.5 font-mono text-xs text-brand">
-            <Mic className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{voiceHint}</span>
-          </div>
-        ) : null}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          {voiceHint ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-brand/40 bg-bg px-3 py-1.5 font-mono text-xs text-brand">
+              <Mic className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{voiceHint}</span>
+            </div>
+          ) : (
+            <span />
+          )}
+          <span className="shrink-0 rounded border border-border bg-bg px-2 py-1 font-mono text-[10px] uppercase text-muted">
+            {(form.source || 'rules').toUpperCase()}
+            {typeof form.confidence === 'number'
+              ? ` · ${Math.round(form.confidence * 100)}%`
+              : ''}
+          </span>
+        </div>
 
         <p className="mt-3 rounded-recorder border border-border bg-bg p-3 text-sm leading-snug text-text/90">
-          “{form.transcript}”
+          “{displayNote}”
         </p>
 
         {!editing ? (
@@ -145,8 +174,8 @@ export default function ConfirmCard({
               <label className="block font-mono text-[10px] text-muted">PLACE</label>
               <input
                 type="text"
-                value={form.place}
-                onChange={(e) => setForm({ ...form, place: e.target.value })}
+                value={form.place || ''}
+                onChange={(e) => setForm({ ...form, place: e.target.value || null })}
                 className="mt-1 min-h-tap w-full rounded-recorder border border-border bg-bg px-3 text-sm text-text"
               />
             </div>
@@ -156,19 +185,24 @@ export default function ConfirmCard({
                 <label className="block font-mono text-[10px] text-muted">ORDER #</label>
                 <input
                   type="text"
-                  value={form.order}
-                  onChange={(e) => setForm({ ...form, order: e.target.value })}
+                  value={displayOrder || ''}
+                  onChange={(e) =>
+                    setForm({ ...form, orderId: e.target.value.trim() || null })
+                  }
                   className="mt-1 min-h-tap w-full rounded-recorder border border-border bg-bg px-3 font-mono text-sm text-text"
                 />
               </div>
               <div>
-                <label className="block font-mono text-[10px] text-muted">MINUTES</label>
+                <label className="block font-mono text-[10px] text-muted">AMOUNT (₹)</label>
                 <input
                   type="number"
                   min="0"
-                  value={form.durationMin}
+                  value={displayAmount ?? ''}
                   onChange={(e) =>
-                    setForm({ ...form, durationMin: Number(e.target.value) || 0 })
+                    setForm({
+                      ...form,
+                      amount: e.target.value === '' ? null : Number(e.target.value),
+                    })
                   }
                   className="mt-1 min-h-tap w-full rounded-recorder border border-border bg-bg px-3 font-mono text-sm text-text"
                 />

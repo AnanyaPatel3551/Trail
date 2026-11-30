@@ -6,17 +6,19 @@ import BiText from './BiText';
 export default function Hisaab({ entries, stats, language }) {
   const navigate = useNavigate();
 
-  const breakdown = Object.values(EVENT_TYPES).map((meta) => {
-    const matching = entries.filter((e) => e.type === meta.id);
-    const minutes = matching.reduce((sum, e) => sum + (Number(e.durationMin) || 0), 0);
-    const amount = matching.reduce((sum, e) => sum + (Number(e.amountInr) || 0), 0);
-    return {
-      ...meta,
-      count: matching.length,
-      minutes,
-      amount,
-    };
-  });
+  const breakdown = Object.values(EVENT_TYPES)
+    .map((meta) => {
+      const matching = entries.filter((e) => e.type === meta.id);
+      const minutes = matching.reduce((sum, e) => sum + (Number(e.durationMin) || 0), 0);
+      const amount = matching.reduce((sum, e) => sum + (Number(e.amountInr) || 0), 0);
+      return {
+        ...meta,
+        count: matching.length,
+        minutes,
+        amount,
+      };
+    })
+    .filter((item) => item.id !== 'other' || item.count > 0);
 
   const maxCount = Math.max(1, ...breakdown.map((b) => b.count));
 

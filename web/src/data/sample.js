@@ -34,6 +34,13 @@ export const EVENT_TYPES = {
     hiDeva: 'पेमेंट / कैश',
     en: 'Payment',
   },
+  other: {
+    id: 'other',
+    color: '#9A9FA8',
+    hi: 'Anya',
+    hiDeva: 'अन्य',
+    en: 'Other',
+  },
 };
 
 export const RIDER_PROFILE = {

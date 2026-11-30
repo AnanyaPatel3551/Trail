@@ -74,12 +74,17 @@ function TrailApp() {
       : {
           id: `clip-${Date.now()}`,
           time,
-          type: draft.type,
-          place: draft.place,
-          order: draft.order,
+          type: draft.type || 'other',
+          place: draft.place || 'Koramangala 5th Block',
+          order: draft.orderId || draft.order || '----',
           durationMin: Number(draft.durationMin) || 0,
-          amountInr: Number(draft.amountInr) || 0,
-          transcript: draft.transcript,
+          amountInr:
+            draft.amount !== null && draft.amount !== undefined
+              ? Number(draft.amount) || 0
+              : Number(draft.amountInr) || 0,
+          transcript: draft.note || draft.transcript || '',
+          confidence: draft.confidence ?? null,
+          source: draft.source || 'rules',
         };
 
     const newEntry = {
@@ -164,11 +169,18 @@ function TrailApp() {
 
     if (phase === CONVERSATION_STATES.UNDERSTANDING) {
       let cancelled = false;
-      extract(rawTranscript).then((extracted) => {
+      const gpsStop = {
+        place: latestEntry?.place || 'Koramangala 5th Block, Bengaluru',
+      };
+      extract(rawTranscript, gpsStop).then((extracted) => {
         if (!cancelled) {
           dispatch({
             type: 'UNDERSTANDING_DONE',
-            draft: { ...extracted, time: nowHHMM() },
+            draft: {
+              ...extracted,
+              durationMin: extracted.type === 'waiting' ? 22 : 0,
+              time: nowHHMM(),
+            },
           });
         }
       });

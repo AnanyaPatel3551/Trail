@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
+import { extractWithRules } from './brain/rules.js';
+import { extractWithLLM } from './brain/llm.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,6 +24,17 @@ app.get('/api/health', (_req, res) => {
       sarvam: Boolean(process.env.SARVAM_API_KEY?.trim()),
     },
   });
+});
+
+app.post('/api/extract', async (req, res) => {
+  const { text = '', stop = null } = req.body || {};
+  const hasAnthropicKey = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+
+  const result = hasAnthropicKey
+    ? await extractWithLLM(text, stop)
+    : extractWithRules(text, stop);
+
+  res.json(result);
 });
 
 app.use('/api', (_req, res) => {

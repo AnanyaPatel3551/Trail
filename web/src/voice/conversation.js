@@ -1,4 +1,5 @@
 import { DEMO_CAPTURE_BY_TYPE } from '../data/sample.js';
+import { extractWithRules } from './rules.js';
 
 export const CONVERSATION_STATES = {
   IDLE: 'idle',
@@ -63,22 +64,74 @@ export function detectYesNo(text) {
   return null;
 }
 
-/**
- * Phase 3 stub extractor: returns a fixed structured event.
- * Phase 4 replaces this with live Claude/LLM extraction.
- */
-export async function extract(text) {
-  const cleaned = text?.trim();
+const VALID_TYPES = new Set([
+  'waiting',
+  'penalty',
+  'customer',
+  'accident',
+  'payment',
+  'other',
+]);
+
+function normalizeExtracted(data, text, stop) {
+  if (!data || typeof data !== 'object' || !VALID_TYPES.has(data.type)) {
+    return extractWithRules(text, stop);
+  }
+  const stopPlace =
+    typeof stop === 'string'
+      ? stop
+      : stop?.place || stop?.name || stop?.label || null;
+
   return {
-    type: 'waiting',
-    place: 'Meghana Foods, Koramangala',
-    order: '4417',
-    durationMin: 22,
-    amountInr: 60,
-    transcript:
-      cleaned ||
-      'Meghana Foods Koramangala mein order 4417 ke liye 22 minute se ruka hoon.',
+    type: data.type,
+    orderId: data.orderId ? String(data.orderId) : null,
+    amount:
+      typeof data.amount === 'number' && Number.isFinite(data.amount)
+        ? data.amount
+        : null,
+    place:
+      typeof data.place === 'string' && data.place.trim()
+        ? data.place.trim()
+        : stopPlace,
+    note: typeof data.note === 'string' ? data.note : String(text || '').trim(),
+    confidence:
+      typeof data.confidence === 'number' && Number.isFinite(data.confidence)
+        ? data.confidence
+        : 0.7,
+    source: data.source === 'llm' ? 'llm' : 'rules',
   };
+}
+
+/**
+ * Calls POST /api/extract; falls back to local rules parser if offline or on any error.
+ */
+export async function extract(text, stop = null) {
+  const isOffline =
+    typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (isOffline || typeof fetch !== 'function') {
+    return extractWithRules(text, stop);
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    const response = await fetch('/api/extract', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, stop }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!response.ok) {
+      return extractWithRules(text, stop);
+    }
+
+    const data = await response.json();
+    return normalizeExtracted(data, text, stop);
+  } catch {
+    return extractWithRules(text, stop);
+  }
 }
 
 export const initialConversationState = {
@@ -188,7 +241,16 @@ export function conversationReducer(state, action) {
       return {
         ...state,
         phase: CONVERSATION_STATES.CONFIRMING,
-        draft: { ...preset },
+        draft: {
+          type: preset.type,
+          orderId: preset.order,
+          amount: preset.amountInr,
+          place: preset.place,
+          note: preset.transcript,
+          durationMin: preset.durationMin,
+          confidence: 1,
+          source: 'rules',
+        },
         rawTranscript: preset.transcript,
         correctionMode: false,
       };
