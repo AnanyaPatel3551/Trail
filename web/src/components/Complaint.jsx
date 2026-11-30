@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Copy, Share2, Download, Check } from 'lucide-react';
 import { EVENT_TYPES, RIDER_PROFILE, buildComplaintText } from '../data/sample';
+import { getSealCode } from '../store/chain';
 import BiText from './BiText';
 
 export default function Complaint({ entries, stats, chainVerified, language }) {
@@ -123,29 +124,34 @@ export default function Complaint({ entries, stats, chainVerified, language }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E3DFD6]">
-                {entries.map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="py-1.5 pr-2 align-top font-mono text-[11px] text-[#343840]">
-                      {entry.time}
-                    </td>
-                    <td className="py-1.5 pr-2 align-top">
-                      <span className="font-semibold text-[#121417]">
-                        {EVENT_TYPES[entry.type]?.en}
-                      </span>{' '}
-                      <span className="font-mono text-[11px] text-[#52565E]">
-                        #{entry.order}
-                      </span>
-                      <div className="text-[11px] text-[#343840]">{entry.place}</div>
-                    </td>
-                    <td className="py-1.5 pr-2 align-top text-right font-mono text-[11px] text-[#121417]">
-                      {entry.durationMin}m
-                      {entry.amountInr > 0 ? <div>₹{entry.amountInr}</div> : null}
-                    </td>
-                    <td className="py-1.5 align-top text-right font-mono text-[11px] font-bold text-[#121417]">
-                      {entry.seal}
-                    </td>
-                  </tr>
-                ))}
+                {entries.map((entry) => {
+                  const order = entry.orderId || entry.order || '----';
+                  const mins = Number(entry.stopMinutes ?? entry.durationMin) || 0;
+                  const amt = Number(entry.amount ?? entry.amountInr) || 0;
+                  return (
+                    <tr key={entry.id}>
+                      <td className="py-1.5 pr-2 align-top font-mono text-[11px] text-[#343840]">
+                        {entry.time}
+                      </td>
+                      <td className="py-1.5 pr-2 align-top">
+                        <span className="font-semibold text-[#121417]">
+                          {EVENT_TYPES[entry.type]?.en || 'Other'}
+                        </span>{' '}
+                        <span className="font-mono text-[11px] text-[#52565E]">
+                          #{order}
+                        </span>
+                        <div className="text-[11px] text-[#343840]">{entry.place}</div>
+                      </td>
+                      <td className="py-1.5 pr-2 align-top text-right font-mono text-[11px] text-[#121417]">
+                        {mins}m
+                        {amt > 0 ? <div>₹{amt}</div> : null}
+                      </td>
+                      <td className="py-1.5 align-top text-right font-mono text-[11px] font-bold text-[#121417]">
+                        {getSealCode(entry.hash)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

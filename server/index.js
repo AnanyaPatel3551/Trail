@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,16 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 const app = express();
 const PORT = Number(process.env.PORT) || 8080;
+
+// Ephemeral HMAC secret generated randomly on startup (zero config required)
+const STAMP_SECRET = crypto.randomBytes(32);
+
+function signStamp(hash, serverTime) {
+  return crypto
+    .createHmac('sha256', STAMP_SECRET)
+    .update(`${hash}|${serverTime}`)
+    .digest('hex');
+}
 
 app.use(express.json());
 
@@ -35,6 +46,39 @@ app.post('/api/extract', async (req, res) => {
     : extractWithRules(text, stop);
 
   res.json(result);
+});
+
+app.post('/api/stamp', (req, res) => {
+  const hash = typeof req.body?.hash === 'string' ? req.body.hash.trim() : '';
+  if (!hash) {
+    return res.status(400).json({ error: 'Missing hash' });
+  }
+  const serverTime = new Date().toISOString();
+  const signature = signStamp(hash, serverTime);
+  return res.json({ hash, serverTime, signature });
+});
+
+app.post('/api/stamp/verify', (req, res) => {
+  const { hash, serverTime, signature } = req.body || {};
+  if (
+    typeof hash !== 'string' ||
+    typeof serverTime !== 'string' ||
+    typeof signature !== 'string' ||
+    !hash ||
+    !serverTime ||
+    !signature
+  ) {
+    return res.status(400).json({ valid: false, error: 'Missing stamp fields' });
+  }
+
+  const expected = signStamp(hash, serverTime);
+  const actualBuf = Buffer.from(signature, 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const valid =
+    actualBuf.length === expectedBuf.length &&
+    crypto.timingSafeEqual(actualBuf, expectedBuf);
+
+  return res.json({ valid, hash, serverTime });
 });
 
 app.use('/api', (_req, res) => {

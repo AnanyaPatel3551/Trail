@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Mic, PauseCircle, Navigation, AlertTriangle } from 'lucide-react';
 import { EVENT_TYPES, RIDER_PROFILE } from '../data/sample';
+import { getSealCode } from '../store/chain';
 import BiText from './BiText';
 
 function formatClock(totalSeconds) {
@@ -194,7 +195,7 @@ export default function Shift({
                 LAST SEALED CLIP
               </span>
               <span className="font-mono text-xs font-semibold text-text">
-                {latestEntry.seal}
+                {getSealCode(latestEntry.hash)}
               </span>
             </div>
             <div className="mt-1.5 flex items-center gap-2.5">

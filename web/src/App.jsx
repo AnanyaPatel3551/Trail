@@ -1,10 +1,19 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import {
-  INITIAL_ENTRIES,
+  INITIAL_ENTRY_TEMPLATES,
   computeShiftStats,
-  createSealCode,
 } from './data/sample';
+import { verifyChain } from './store/chain';
+import {
+  appendEntry,
+  attachPendingServerStamp,
+  demoResetTape,
+  demoTamperOldEntry,
+  getAllEntries,
+  seedEntriesIfEmpty,
+} from './store/db';
+import { requestServerStamp } from './store/stamp';
 import {
   ASK_PROMPT_TEXT,
   CONVERSATION_STATES,
@@ -42,8 +51,8 @@ function TrailApp() {
   );
   const [language, setLanguage] = useState('hinglish');
   const [demoMode, setDemoMode] = useState(true);
-  const [entries, setEntries] = useState(INITIAL_ENTRIES);
-  const [chainVerified, setChainVerified] = useState(true);
+  const [entries, setEntries] = useState([]);
+  const [chainStatus, setChainStatus] = useState({ ok: true, brokenAt: null });
   const [conversation, dispatch] = useReducer(
     conversationReducer,
     initialConversationState
@@ -54,48 +63,103 @@ function TrailApp() {
   const stats = useMemo(() => computeShiftStats(entries), [entries]);
   const latestEntry = entries[entries.length - 1] || null;
 
-  const sealAndAppendEntry = (draft, { unclear = false } = {}) => {
-    const prevSeal = latestEntry?.seal || '#0000';
-    const time = draft?.time || nowHHMM();
-    const record = unclear
-      ? {
-          id: `clip-${Date.now()}`,
-          time,
-          type: 'waiting',
-          place: 'End-of-shift review',
-          order: '----',
-          durationMin: 0,
-          amountInr: 0,
-          transcript:
-            draft?.rawTranscript ||
-            '(Awaaz saaf nahi aayi — saved for end-of-shift review)',
-          unclear: true,
-        }
-      : {
-          id: `clip-${Date.now()}`,
-          time,
-          type: draft.type || 'other',
-          place: draft.place || 'Koramangala 5th Block',
-          order: draft.orderId || draft.order || '----',
-          durationMin: Number(draft.durationMin) || 0,
-          amountInr:
-            draft.amount !== null && draft.amount !== undefined
-              ? Number(draft.amount) || 0
-              : Number(draft.amountInr) || 0,
-          transcript: draft.note || draft.transcript || '',
-          confidence: draft.confidence ?? null,
-          source: draft.source || 'rules',
-        };
+  const syncPendingStamps = useCallback(async (currentEntries) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const list = currentEntries || (await getAllEntries());
+    const pending = list.filter((e) => !e.serverStamp || e.serverStamp === 'pending');
+    if (pending.length === 0) return;
 
-    const newEntry = {
-      ...record,
-      prevSeal,
-      seal: createSealCode(record, prevSeal),
+    let changed = false;
+    for (const item of pending) {
+      // eslint-disable-next-line no-await-in-loop
+      const stamp = await requestServerStamp(item.hash);
+      if (stamp && stamp !== 'pending') {
+        // eslint-disable-next-line no-await-in-loop
+        await attachPendingServerStamp(item.id, stamp);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      const updated = await getAllEntries();
+      setEntries(updated);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    seedEntriesIfEmpty(INITIAL_ENTRY_TEMPLATES).then(async (loaded) => {
+      if (!active) return;
+      setEntries(loaded);
+      const status = await verifyChain(loaded);
+      if (active) setChainStatus(status);
+      await syncPendingStamps(loaded);
+    });
+
+    const handleOnline = () => {
+      syncPendingStamps();
     };
+    window.addEventListener('online', handleOnline);
 
-    setEntries((prev) => [...prev, newEntry]);
-    setChainVerified(true);
-  };
+    return () => {
+      active = false;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [syncPendingStamps]);
+
+  const sealAndAppendEntry = useCallback(
+    async (draft, { unclear = false } = {}) => {
+      const time = draft?.time || nowHHMM();
+      const entryFields = unclear
+        ? {
+            time,
+            lat: 12.9341,
+            lng: 77.6213,
+            place: 'End-of-shift review',
+            stopMinutes: 0,
+            type: 'other',
+            orderId: null,
+            amount: null,
+            transcript:
+              draft?.rawTranscript ||
+              '(Awaaz saaf nahi aayi — saved for end-of-shift review)',
+            lang: 'hi-IN',
+            source: 'rules',
+            confirmed: false,
+            serverStamp: 'pending',
+          }
+        : {
+            time,
+            lat: 12.9341,
+            lng: 77.6213,
+            place: draft.place || 'Koramangala 5th Block',
+            stopMinutes: Number(draft.durationMin ?? draft.stopMinutes) || 0,
+            type: draft.type || 'other',
+            orderId: draft.orderId || draft.order || null,
+            amount:
+              draft.amount !== null && draft.amount !== undefined
+                ? Number(draft.amount)
+                : draft.amountInr ?? null,
+            transcript: draft.note || draft.transcript || '',
+            lang: 'hi-IN',
+            source: draft.source || 'rules',
+            confirmed: true,
+            serverStamp: 'pending',
+          };
+
+      const saved = await appendEntry(entryFields);
+      const stamp = await requestServerStamp(saved.hash);
+      if (stamp && stamp !== 'pending') {
+        await attachPendingServerStamp(saved.id, stamp);
+      }
+
+      const updated = await getAllEntries();
+      setEntries(updated);
+      const status = await verifyChain(updated);
+      setChainStatus(status);
+    },
+    []
+  );
 
   useEffect(() => {
     const { phase, rawTranscript, retried, correctionMode } = conversation;
@@ -235,17 +299,22 @@ function TrailApp() {
     }
 
     if (phase === CONVERSATION_STATES.SAVED) {
-      if (conversation.draft) {
-        sealAndAppendEntry(conversation.draft);
-      }
+      const draftToSave = conversation.draft;
       dispatch({ type: 'RESET' });
-      navigate('/tape');
+      if (draftToSave) {
+        sealAndAppendEntry(draftToSave).then(() => {
+          navigate('/tape');
+        });
+      } else {
+        navigate('/tape');
+      }
     }
 
     if (phase === CONVERSATION_STATES.SAVED_AS_UNCLEAR) {
-      sealAndAppendEntry({ rawTranscript }, { unclear: true });
       dispatch({ type: 'RESET' });
-      navigate('/tape');
+      sealAndAppendEntry({ rawTranscript }, { unclear: true }).then(() => {
+        navigate('/tape');
+      });
     }
 
     return undefined;
@@ -253,6 +322,8 @@ function TrailApp() {
     conversation.phase,
     conversation.retried,
     conversation.correctionMode,
+    navigate,
+    sealAndAppendEntry,
   ]);
 
   const handleCompleteOnboarding = () => {
@@ -311,11 +382,27 @@ function TrailApp() {
     dispatch({ type: 'CONFIRM_NO' });
   };
 
-  const handleVerifyChain = () => {
-    const valid = entries.every((entry, idx) =>
-      idx === 0 ? true : entry.prevSeal === entries[idx - 1].seal
-    );
-    setChainVerified(valid);
+  const handleVerifyChain = async () => {
+    const latest = await getAllEntries();
+    setEntries(latest);
+    const status = await verifyChain(latest);
+    setChainStatus(status);
+    return status;
+  };
+
+  const handleDemoTamper = async () => {
+    const tampered = await demoTamperOldEntry();
+    const updated = await getAllEntries();
+    setEntries(updated);
+    return tampered;
+  };
+
+  const handleDemoReset = async () => {
+    const clean = await demoResetTape(INITIAL_ENTRY_TEMPLATES);
+    setEntries(clean);
+    const status = await verifyChain(clean);
+    setChainStatus(status);
+    await syncPendingStamps(clean);
   };
 
   const overlay = (
@@ -378,8 +465,8 @@ function TrailApp() {
           element={
             <>
               <Tape
-                entries={[...entries].reverse()}
-                chainVerified={chainVerified}
+                entries={entries}
+                chainStatus={chainStatus}
                 onVerifyChain={handleVerifyChain}
                 language={language}
               />
@@ -403,7 +490,7 @@ function TrailApp() {
               <Complaint
                 entries={entries}
                 stats={stats}
-                chainVerified={chainVerified}
+                chainVerified={chainStatus.ok}
                 language={language}
               />
               <BottomNav language={language} />
@@ -421,7 +508,9 @@ function TrailApp() {
                 onDemoModeChange={setDemoMode}
                 entries={entries}
                 stats={stats}
-                chainVerified={chainVerified}
+                chainVerified={chainStatus.ok}
+                onDemoTamper={handleDemoTamper}
+                onDemoReset={handleDemoReset}
               />
               <BottomNav language={language} />
             </>

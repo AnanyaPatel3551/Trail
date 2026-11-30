@@ -9,8 +9,14 @@ export default function Hisaab({ entries, stats, language }) {
   const breakdown = Object.values(EVENT_TYPES)
     .map((meta) => {
       const matching = entries.filter((e) => e.type === meta.id);
-      const minutes = matching.reduce((sum, e) => sum + (Number(e.durationMin) || 0), 0);
-      const amount = matching.reduce((sum, e) => sum + (Number(e.amountInr) || 0), 0);
+      const minutes = matching.reduce(
+        (sum, e) => sum + (Number(e.stopMinutes ?? e.durationMin) || 0),
+        0
+      );
+      const amount = matching.reduce(
+        (sum, e) => sum + (Number(e.amount ?? e.amountInr) || 0),
+        0
+      );
       return {
         ...meta,
         count: matching.length,

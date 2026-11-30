@@ -1,3 +1,5 @@
+import { getSealCode } from '../store/chain.js';
+
 export const EVENT_TYPES = {
   waiting: {
     id: 'waiting',
@@ -51,97 +53,118 @@ export const RIDER_PROFILE = {
   shiftStart: '09:00',
 };
 
-export const INITIAL_ENTRIES = [
+export const INITIAL_ENTRY_TEMPLATES = [
   {
     id: 'clip-1',
     time: '09:18',
+    lat: 12.9345,
+    lng: 77.6266,
     type: 'waiting',
     place: 'Empire Restaurant, Koramangala 5th Block',
-    order: '3892',
-    durationMin: 14,
-    amountInr: 45,
+    orderId: '3892',
+    stopMinutes: 14,
+    amount: 45,
     transcript:
       'Empire Restaurant pe 14 minute se khada hoon, counter wale bol rahe hain abhi pack ho raha hai.',
-    seal: '#7C1E',
-    prevSeal: '#0000',
+    lang: 'hi-IN',
+    source: 'rules',
+    confirmed: true,
   },
   {
     id: 'clip-2',
     time: '10:44',
+    lat: 12.9166,
+    lng: 77.6101,
     type: 'customer',
     place: 'BTM 2nd Stage, 16th Main',
-    order: '4019',
-    durationMin: 9,
-    amountInr: 30,
+    orderId: '4019',
+    stopMinutes: 9,
+    amount: 30,
     transcript:
       'Customer phone nahi utha raha, apartment guard bina OTP ke gate ke andar nahi jaane de raha.',
-    seal: '#9B42',
-    prevSeal: '#7C1E',
+    lang: 'hi-IN',
+    source: 'rules',
+    confirmed: true,
   },
   {
     id: 'clip-3',
     time: '11:30',
+    lat: 12.9121,
+    lng: 77.6446,
     type: 'penalty',
     place: 'HSR Layout Sector 2',
-    order: '4105',
-    durationMin: 0,
-    amountInr: 120,
+    orderId: '4105',
+    stopMinutes: 0,
+    amount: 120,
     transcript:
       'Outer Ring Road jam ki wajah se late hua, app ne bina sune ₹120 penalty kaat li.',
-    seal: '#D418',
-    prevSeal: '#9B42',
+    lang: 'hi-IN',
+    source: 'rules',
+    confirmed: true,
   },
   {
     id: 'clip-4',
     time: '12:15',
+    lat: 12.9718,
+    lng: 77.6012,
     type: 'payment',
     place: 'Truffles, St. Marks Road',
-    order: '4211',
-    durationMin: 6,
-    amountInr: 85,
+    orderId: '4211',
+    stopMinutes: 6,
+    amount: 85,
     transcript:
       'COD order tha, customer ne ₹85 kam diye aur UPI baad mein bhejunga bol ke darwaza band kar liya.',
-    seal: '#E20A',
-    prevSeal: '#D418',
+    lang: 'hi-IN',
+    source: 'rules',
+    confirmed: true,
   },
   {
     id: 'clip-5',
     time: '13:05',
+    lat: 12.9363,
+    lng: 77.6285,
     type: 'accident',
     place: 'Sony World Signal, Koramangala',
-    order: '4308',
-    durationMin: 11,
-    amountInr: 0,
+    orderId: '4308',
+    stopMinutes: 11,
+    amount: 0,
     transcript:
       'Sony Signal pe auto ne side se halka touch kiya, handle check karne ke liye 11 minute ruka.',
-    seal: '#5F8C',
-    prevSeal: '#E20A',
+    lang: 'hi-IN',
+    source: 'rules',
+    confirmed: true,
   },
   {
     id: 'clip-6',
-    time: '13:52',
+    time: '14:15',
+    lat: 12.9341,
+    lng: 77.6213,
     type: 'waiting',
     place: 'Meghana Foods, Koramangala',
-    order: '4417',
-    durationMin: 22,
-    amountInr: 60,
+    orderId: '4417',
+    stopMinutes: 22,
+    amount: 60,
     transcript:
       'Meghana Foods Koramangala mein order 4417 ke liye 22 minute se ruka hoon, kitchen mein bahut rush hai.',
-    seal: '#A3F9',
-    prevSeal: '#5F8C',
+    lang: 'hi-IN',
+    source: 'rules',
+    confirmed: true,
   },
   {
     id: 'clip-7',
     time: '14:38',
+    lat: 12.9226,
+    lng: 77.6174,
     type: 'waiting',
     place: 'A2B Veg, Madiwala',
-    order: '4489',
-    durationMin: 10,
-    amountInr: 0,
+    orderId: '4489',
+    stopMinutes: 10,
+    amount: 0,
     transcript:
       'Madiwala A2B ke bahar pickup bay band tha, order milne mein 10 minute extra lag gaye.',
-    seal: '#F12D',
-    prevSeal: '#A3F9',
+    lang: 'hi-IN',
+    source: 'rules',
+    confirmed: true,
   },
 ];
 
@@ -193,20 +216,36 @@ export const DEMO_CAPTURE_BY_TYPE = {
   },
 };
 
-export function createSealCode(entry, prevSeal = '#0000') {
-  const raw = `${prevSeal}|${entry.time}|${entry.type}|${entry.place}|${entry.order}|${entry.durationMin}|${entry.amountInr}`;
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < raw.length; i += 1) {
-    hash ^= raw.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
+export function formatTime12h(timeStr) {
+  if (!timeStr) return '--:--';
+  const match = String(timeStr).match(/^(\d{1,2}):(\d{2})/);
+  if (!match) {
+    const d = new Date(timeStr);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      });
+    }
+    return String(timeStr);
   }
-  const hex = ((hash >>> 0) & 0xffff).toString(16).toUpperCase().padStart(4, '0');
-  return `#${hex}`;
+  const hour24 = Number(match[1]);
+  const mins = match[2];
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${mins} ${period}`;
 }
 
 export function computeShiftStats(entries) {
-  const totalWaitMin = entries.reduce((sum, item) => sum + (Number(item.durationMin) || 0), 0);
-  const totalLostInr = entries.reduce((sum, item) => sum + (Number(item.amountInr) || 0), 0);
+  const totalWaitMin = entries.reduce(
+    (sum, item) => sum + (Number(item.stopMinutes ?? item.durationMin) || 0),
+    0
+  );
+  const totalLostInr = entries.reduce(
+    (sum, item) => sum + (Number(item.amount ?? item.amountInr) || 0),
+    0
+  );
   return {
     totalWaitMin,
     totalEntries: entries.length,
@@ -223,12 +262,15 @@ export function buildComplaintText(entries, stats, chainVerified) {
     `Summary: ${stats.totalEntries} sealed events logged during active shift. Total uncompensated stop/wait time: ${stats.totalWaitMin} mins. Total disputed deduction / cash shortfall: Rs. ${stats.totalLostInr}.`,
     '',
     'EVIDENCE LOG:',
-    ...entries.map(
-      (e) =>
-        `${e.time} | ${EVENT_TYPES[e.type]?.en.toUpperCase()} | ${e.place} | #${e.order} | ${e.durationMin}m | Rs.${e.amountInr} | ${e.seal}`
-    ),
+    ...entries.map((e) => {
+      const order = e.orderId || e.order || '----';
+      const mins = Number(e.stopMinutes ?? e.durationMin) || 0;
+      const amt = Number(e.amount ?? e.amountInr) || 0;
+      const seal = getSealCode(e.hash);
+      return `${e.time} | ${(EVENT_TYPES[e.type]?.en || 'Other').toUpperCase()} | ${e.place || 'Unknown'} | #${order} | ${mins}m | Rs.${amt} | ${seal}`;
+    }),
     '',
-    `STAMP: SEALED · ${stats.totalEntries} entries · ${chainVerified ? 'chain verified' : 'chain pending check'}`,
+    `STAMP: SEALED · ${stats.totalEntries} entries · ${chainVerified ? 'chain verified' : 'chain broken'}`,
   ];
   return lines.join('\n');
 }

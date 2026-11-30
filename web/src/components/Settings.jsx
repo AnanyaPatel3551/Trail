@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Download, RotateCcw, KeyRound, Languages } from 'lucide-react';
-import { RIDER_PROFILE } from '../data/sample';
+import {
+  Download,
+  RotateCcw,
+  KeyRound,
+  Languages,
+  AlertTriangle,
+} from 'lucide-react';
+import { RIDER_PROFILE, formatTime12h } from '../data/sample';
 import BiText from './BiText';
 
 export default function Settings({
@@ -12,9 +18,12 @@ export default function Settings({
   entries,
   stats,
   chainVerified,
+  onDemoTamper,
+  onDemoReset,
 }) {
   const navigate = useNavigate();
   const [health, setHealth] = useState({ loading: true, error: false, keys: null });
+  const [tamperNotice, setTamperNotice] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -56,6 +65,20 @@ export default function Settings({
     a.download = 'trail-shift-export.json';
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleTamper = async () => {
+    const tampered = await onDemoTamper?.();
+    if (tampered) {
+      setTamperNotice(
+        `Changed ${formatTime12h(tampered.time)} duration in IndexedDB. Tap Verify on Tape.`
+      );
+    }
+  };
+
+  const handleResetTape = async () => {
+    await onDemoReset?.();
+    setTamperNotice('Clean demo chain restored.');
   };
 
   const renderKeyStatus = (isSet) => {
@@ -135,16 +158,14 @@ export default function Settings({
             <BiText
               hi="Demo Mode"
               hiDeva="डेमो मोड"
-              en="Simulate stops & sample voice entries"
+              en="Simulate stops, voice & tamper test"
               language={language}
               hiClassName="text-base font-semibold text-text leading-tight"
               enClassName="text-xs text-muted"
             />
             <span
               className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors ${
-                demoMode
-                  ? 'border-brand bg-brand'
-                  : 'border-border bg-bg'
+                demoMode ? 'border-brand bg-brand' : 'border-border bg-bg'
               }`}
             >
               <span
@@ -154,6 +175,48 @@ export default function Settings({
               />
             </span>
           </button>
+
+          {demoMode ? (
+            <div className="mt-3 space-y-2 border-t border-border pt-3">
+              <button
+                type="button"
+                onClick={handleTamper}
+                className="flex min-h-tap w-full items-center justify-between rounded-recorder border border-event-penalty/60 bg-bg px-3.5 py-2.5 text-left transition-colors hover:border-event-penalty"
+              >
+                <BiText
+                  hi="Tamper test"
+                  hiDeva="छेड़छाड़ जाँच (Tamper test)"
+                  en="Secretly alter an old entry duration in IndexedDB"
+                  language={language}
+                  hiClassName="text-sm font-semibold text-event-penalty leading-tight"
+                  enClassName="text-[11px] text-muted"
+                />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-event-penalty" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetTape}
+                className="flex min-h-tap w-full items-center justify-between rounded-recorder border border-border bg-bg px-3.5 py-2 text-left text-xs font-mono text-muted hover:text-text"
+              >
+                <span>Restore clean demo tape</span>
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+
+              {tamperNotice ? (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-bg px-3 py-2 font-mono text-[11px] text-text">
+                  <span>{tamperNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/tape')}
+                    className="shrink-0 font-bold text-brand underline"
+                  >
+                    Tape →
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <section className="rounded-recorder border border-border bg-surface p-4">
