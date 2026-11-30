@@ -1,0 +1,220 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Download, RotateCcw, KeyRound, Languages } from 'lucide-react';
+import { RIDER_PROFILE } from '../data/sample';
+import BiText from './BiText';
+
+export default function Settings({
+  language,
+  onLanguageChange,
+  demoMode,
+  onDemoModeChange,
+  entries,
+  stats,
+  chainVerified,
+}) {
+  const navigate = useNavigate();
+  const [health, setHealth] = useState({ loading: true, error: false, keys: null });
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/health')
+      .then((res) => {
+        if (!res.ok) throw new Error('Health request failed');
+        return res.json();
+      })
+      .then((data) => {
+        if (active) {
+          setHealth({ loading: false, error: false, keys: data.keys || {} });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setHealth({ loading: false, error: true, keys: null });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleExport = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      rider: RIDER_PROFILE,
+      chainVerified,
+      stats,
+      entries,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'trail-shift-export.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const renderKeyStatus = (isSet) => {
+    if (health.loading) {
+      return <span className="font-mono text-xs text-muted">checking...</span>;
+    }
+    if (health.error || !health.keys) {
+      return <span className="font-mono text-xs text-muted">key not set</span>;
+    }
+    return isSet ? (
+      <span className="font-mono text-xs font-semibold text-event-payment">set</span>
+    ) : (
+      <span className="font-mono text-xs text-muted">key not set</span>
+    );
+  };
+
+  return (
+    <div className="flex flex-1 flex-col overflow-y-auto px-4 pb-5 pt-4">
+      <header className="border-b border-border pb-3">
+        <BiText
+          hi="Settings"
+          hiDeva="सेटिंग्स"
+          en="Recorder & account preferences"
+          language={language}
+          hiClassName="text-xl font-bold text-text leading-tight"
+          enClassName="text-xs text-muted"
+        />
+      </header>
+
+      <div className="mt-4 space-y-4">
+        <section className="rounded-recorder border border-border bg-surface p-4">
+          <div className="flex items-center gap-2">
+            <Languages className="h-4 w-4 text-brand" />
+            <BiText
+              hi="Bhasha / Language"
+              hiDeva="भाषा / Language"
+              en="Primary script with English helper"
+              language={language}
+              hiClassName="text-base font-semibold text-text leading-tight"
+              enClassName="text-xs text-muted"
+            />
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onLanguageChange('hinglish')}
+              className={`min-h-tap rounded-recorder border px-3 py-2 text-sm font-semibold transition-colors ${
+                language === 'hinglish'
+                  ? 'border-brand bg-bg text-brand'
+                  : 'border-border bg-bg text-muted hover:text-text'
+              }`}
+            >
+              Hinglish
+            </button>
+            <button
+              type="button"
+              onClick={() => onLanguageChange('deva')}
+              className={`min-h-tap rounded-recorder border px-3 py-2 text-sm font-semibold transition-colors ${
+                language === 'deva'
+                  ? 'border-brand bg-bg text-brand'
+                  : 'border-border bg-bg text-muted hover:text-text'
+              }`}
+            >
+              हिन्दी
+            </button>
+          </div>
+        </section>
+
+        <section className="rounded-recorder border border-border bg-surface px-4 py-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={demoMode}
+            onClick={() => onDemoModeChange(!demoMode)}
+            className="flex min-h-tap w-full items-center justify-between gap-4 text-left"
+          >
+            <BiText
+              hi="Demo Mode"
+              hiDeva="डेमो मोड"
+              en="Simulate stops & sample voice entries"
+              language={language}
+              hiClassName="text-base font-semibold text-text leading-tight"
+              enClassName="text-xs text-muted"
+            />
+            <span
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors ${
+                demoMode
+                  ? 'border-brand bg-brand'
+                  : 'border-border bg-bg'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                  demoMode ? 'translate-x-6 bg-bg' : 'translate-x-1 bg-muted'
+                }`}
+              />
+            </span>
+          </button>
+        </section>
+
+        <section className="rounded-recorder border border-border bg-surface p-4">
+          <div className="flex items-center gap-2 pb-2">
+            <KeyRound className="h-4 w-4 text-brand" />
+            <BiText
+              hi="API Key Status"
+              hiDeva="API कुंजी स्थिति"
+              en="Server environment (/api/health)"
+              language={language}
+              hiClassName="text-base font-semibold text-text leading-tight"
+              enClassName="text-xs text-muted"
+            />
+          </div>
+
+          <div className="divide-y divide-border border-t border-border">
+            <div className="flex min-h-tap items-center justify-between py-2">
+              <span className="font-mono text-xs text-text">ANTHROPIC_API_KEY</span>
+              {renderKeyStatus(Boolean(health.keys?.anthropic))}
+            </div>
+            <div className="flex min-h-tap items-center justify-between py-2">
+              <span className="font-mono text-xs text-text">SARVAM_API_KEY</span>
+              {renderKeyStatus(Boolean(health.keys?.sarvam))}
+            </div>
+          </div>
+        </section>
+
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={handleExport}
+            className="flex min-h-tap w-full items-center justify-between rounded-recorder border border-border bg-surface px-4 py-3 text-left transition-colors hover:border-text/40"
+          >
+            <BiText
+              hi="Apna data export karein"
+              hiDeva="अपना डेटा एक्सपोर्ट करें"
+              en="Download JSON backup of all sealed clips"
+              language={language}
+              hiClassName="text-base font-semibold text-text leading-tight"
+              enClassName="text-xs text-muted"
+            />
+            <Download className="h-5 w-5 text-brand" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/onboarding')}
+            className="flex min-h-tap w-full items-center justify-between rounded-recorder border border-border bg-surface px-4 py-3 text-left transition-colors hover:border-text/40"
+          >
+            <BiText
+              hi="Intro phir se dekhein"
+              hiDeva="परिचय फिर से देखें"
+              en="View 3-slide onboarding"
+              language={language}
+              hiClassName="text-base font-semibold text-text leading-tight"
+              enClassName="text-xs text-muted"
+            />
+            <RotateCcw className="h-5 w-5 text-muted" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,14 @@
+{
+  "name": "trail",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n web,server -c cyan,green \"npm --prefix web run dev\" \"node --watch server/index.js\"",
+    "build": "npm --prefix web run build",
+    "start": "node server/index.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
