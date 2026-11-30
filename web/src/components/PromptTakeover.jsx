@@ -6,9 +6,12 @@ import {
   UserX,
   TriangleAlert,
   IndianRupee,
-  Check,
+  Send,
+  Mic,
+  Volume2,
 } from 'lucide-react';
-import { DEMO_CAPTURE_BY_TYPE, EVENT_TYPES } from '../data/sample';
+import { EVENT_TYPES } from '../data/sample';
+import { CONVERSATION_STATES } from '../voice/conversation';
 
 const FALLBACK_BUTTONS = [
   { id: 'waiting', Icon: Clock },
@@ -20,38 +23,62 @@ const FALLBACK_BUTTONS = [
 
 const BAR_COUNT = 24;
 
+function computeIdleBars(tick) {
+  return Array.from({ length: BAR_COUNT }, (_, idx) => {
+    const wave = Math.abs(Math.sin(tick * 0.25 + idx * 0.45));
+    return Math.round(14 + wave * 18);
+  });
+}
+
 export default function PromptTakeover({
-  isOpen,
-  onClose,
-  onCapture,
+  conversation,
+  demoMode,
   language = 'hinglish',
+  onClose,
+  onFallbackSelect,
+  onSubmitText,
+  onFinishListeningEarly,
+  onSimulateUnclear,
 }) {
-  const [bars, setBars] = useState(() =>
-    Array.from({ length: BAR_COUNT }, (_, i) => 20 + ((i * 17) % 55))
-  );
+  const {
+    phase,
+    promptText,
+    promptTextDeva,
+    interimTranscript,
+    unsupportedSpeech,
+    correctionMode,
+  } = conversation;
+
+  const isVisible =
+    phase === CONVERSATION_STATES.ASKING ||
+    phase === CONVERSATION_STATES.LISTENING ||
+    phase === CONVERSATION_STATES.RETRY ||
+    phase === CONVERSATION_STATES.UNDERSTANDING;
+
+  const [bars, setBars] = useState(() => computeIdleBars(0));
+  const [micActive, setMicActive] = useState(false);
+  const [typedText, setTypedText] = useState('');
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isVisible) {
+      setTypedText('');
+      setMicActive(false);
+      return undefined;
+    }
 
     let audioCtx;
     let analyser;
     let stream;
     let rafId;
-    let fallbackInterval;
+    let idleInterval;
     let cancelled = false;
 
-    const startSimulatedWave = () => {
+    const startIdleWave = () => {
       let tick = 0;
-      fallbackInterval = setInterval(() => {
+      idleInterval = setInterval(() => {
         tick += 1;
-        setBars(
-          Array.from({ length: BAR_COUNT }, (_, idx) => {
-            const wave = Math.abs(Math.sin(tick * 0.35 + idx * 0.45));
-            const pulse = ((tick + idx * 3) % 7) * 5;
-            return Math.min(96, Math.max(14, Math.round(18 + wave * 58 + pulse)));
-          })
-        );
-      }, 110);
+        setBars(computeIdleBars(tick));
+      }, 140);
     };
 
     if (navigator.mediaDevices?.getUserMedia) {
@@ -67,17 +94,32 @@ export default function PromptTakeover({
           audioCtx = new AudioContextClass();
           analyser = audioCtx.createAnalyser();
           analyser.fftSize = 64;
+          analyser.smoothingTimeConstant = 0.72;
           const source = audioCtx.createMediaStreamSource(mediaStream);
           source.connect(analyser);
-          const data = new Uint8Array(analyser.frequencyBinCount);
+
+          const freqData = new Uint8Array(analyser.frequencyBinCount);
+          const timeData = new Uint8Array(analyser.fftSize);
+          setMicActive(true);
 
           const renderMicFrame = () => {
             if (cancelled) return;
-            analyser.getByteFrequencyData(data);
+            analyser.getByteFrequencyData(freqData);
+            analyser.getByteTimeDomainData(timeData);
+
+            let sumSq = 0;
+            for (let i = 0; i < timeData.length; i += 1) {
+              const norm = (timeData[i] - 128) / 128;
+              sumSq += norm * norm;
+            }
+            const rms = Math.sqrt(sumSq / timeData.length);
+            const volumeBoost = Math.min(1, rms * 3.8);
+
             setBars(
               Array.from({ length: BAR_COUNT }, (_, idx) => {
-                const value = data[idx % data.length] || 0;
-                return Math.max(14, Math.min(96, Math.round((value / 255) * 90 + 14)));
+                const bin = freqData[idx % freqData.length] || 0;
+                const combined = (bin / 255) * 0.55 + volumeBoost * 0.75;
+                return Math.max(12, Math.min(98, Math.round(12 + combined * 86)));
               })
             );
             rafId = requestAnimationFrame(renderMicFrame);
@@ -85,29 +127,39 @@ export default function PromptTakeover({
           renderMicFrame();
         })
         .catch(() => {
-          if (!cancelled) startSimulatedWave();
+          if (!cancelled) startIdleWave();
         });
     } else {
-      startSimulatedWave();
+      startIdleWave();
     }
 
     return () => {
       cancelled = true;
-      if (fallbackInterval) clearInterval(fallbackInterval);
+      setMicActive(false);
+      if (idleInterval) clearInterval(idleInterval);
       if (rafId) cancelAnimationFrame(rafId);
       if (stream) stream.getTracks().forEach((t) => t.stop());
       if (audioCtx && audioCtx.state !== 'closed') audioCtx.close().catch(() => {});
     };
-  }, [isOpen]);
+  }, [isVisible]);
 
-  if (!isOpen) return null;
+  if (!isVisible) return null;
 
-  const handleVoiceDone = () => {
-    onCapture(DEMO_CAPTURE_BY_TYPE.waiting);
-  };
+  const statusLabel = {
+    [CONVERSATION_STATES.ASKING]: 'ASKING · SPEAKING PROMPT',
+    [CONVERSATION_STATES.LISTENING]: correctionMode
+      ? 'LISTENING · CORRECTION'
+      : 'LISTENING · HI-IN (8S)',
+    [CONVERSATION_STATES.RETRY]: 'RETRY 1/1 · SPEAKING',
+    [CONVERSATION_STATES.UNDERSTANDING]: 'UNDERSTANDING · PARSING',
+  }[phase];
 
-  const handleFallbackTap = (typeId) => {
-    onCapture(DEMO_CAPTURE_BY_TYPE[typeId] || DEMO_CAPTURE_BY_TYPE.waiting);
+  const handleTextSubmit = (e) => {
+    e.preventDefault();
+    const cleaned = typedText.trim();
+    if (!cleaned) return;
+    setTypedText('');
+    onSubmitText(cleaned);
   };
 
   return (
@@ -115,13 +167,13 @@ export default function PromptTakeover({
       role="dialog"
       aria-modal="true"
       aria-label="Voice prompt takeover"
-      className="no-print absolute inset-0 z-40 flex flex-col justify-between bg-brand px-5 pb-6 pt-5 text-bg"
+      className="no-print absolute inset-0 z-40 flex flex-col justify-between bg-brand px-5 pb-5 pt-4 text-bg"
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="inline-block h-2.5 w-2.5 rounded-full bg-bg" />
-          <span className="font-mono text-xs font-bold uppercase tracking-widest text-bg">
-            LISTENING · BLACK BOX
+          <span className="font-mono text-[11px] font-bold uppercase tracking-widest text-bg">
+            {statusLabel}
           </span>
         </div>
         <button
@@ -134,45 +186,116 @@ export default function PromptTakeover({
         </button>
       </div>
 
-      <div className="my-auto py-3">
-        <h2 className="text-3xl font-bold leading-tight text-bg">
-          {language === 'deva'
-            ? 'आप 22 मिनट से रुके हो, क्या हुआ?'
-            : 'Aap 22 minute se ruke ho, kya hua?'}
+      <div className="my-auto py-2">
+        <h2 className="text-[28px] font-bold leading-tight text-bg">
+          {language === 'deva' ? promptTextDeva : promptText}
         </h2>
-        <p className="mt-1.5 text-sm font-semibold text-bg/80">
-          You&apos;ve been stopped for 22 mins, what happened?
+        <p className="mt-1 text-xs font-semibold text-bg/80">
+          {phase === CONVERSATION_STATES.RETRY
+            ? "Didn't catch that clearly, please speak once more"
+            : correctionMode
+              ? 'Tell me the right details'
+              : "You've been stopped for 22 mins, what happened?"}
         </p>
 
-        <div className="mt-6 rounded-recorder border border-bg/25 bg-bg/10 p-4">
+        <div className="mt-4 rounded-recorder border border-bg/25 bg-bg/10 p-3.5">
+          <div className="mb-2 flex items-center justify-between font-mono text-[10px] font-bold uppercase tracking-wider text-bg/80">
+            <span className="flex items-center gap-1.5">
+              {phase === CONVERSATION_STATES.ASKING || phase === CONVERSATION_STATES.RETRY ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <Mic className="h-3.5 w-3.5" />
+              )}
+              {micActive ? 'MIC LIVE · ANALYSER' : 'WAVEFORM STANDBY'}
+            </span>
+            <span className="uppercase">{phase}</span>
+          </div>
+
           <div
             aria-label="Live voice waveform"
-            className="flex h-20 items-center justify-between gap-1"
+            className="flex h-16 items-center justify-between gap-1"
           >
             {bars.map((height, idx) => (
               <span
                 key={idx}
-                className="w-1.5 rounded-full bg-bg transition-[height] duration-100"
+                className="w-1.5 rounded-full bg-bg transition-[height] duration-75"
                 style={{ height: `${height}%` }}
               />
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={handleVoiceDone}
-            className="mt-4 flex min-h-tap w-full items-center justify-center gap-2 rounded-recorder bg-bg px-4 py-3 text-base font-bold text-text transition-opacity active:opacity-90"
-          >
-            <Check className="h-5 w-5 text-brand" />
-            <span>
-              {language === 'deva' ? 'बोलना हो गया · Confirm' : 'Bolna ho gaya · Confirm'}
-            </span>
-          </button>
+          <div className="mt-3 min-h-[44px] rounded-lg bg-bg px-3 py-2 text-sm text-text">
+            {interimTranscript ? (
+              <p className="leading-snug">“{interimTranscript}”</p>
+            ) : (
+              <p className="font-mono text-xs text-muted">
+                {phase === CONVERSATION_STATES.UNDERSTANDING
+                  ? 'Extracting place, order & wait time...'
+                  : unsupportedSpeech
+                    ? 'SpeechRecognition unavailable — type below'
+                    : phase === CONVERSATION_STATES.LISTENING
+                      ? 'Listening in hi-IN... speak now'
+                      : 'Preparing microphone...'}
+              </p>
+            )}
+          </div>
+
+          {unsupportedSpeech ? (
+            <form onSubmit={handleTextSubmit} className="mt-2.5 flex gap-2">
+              <input
+                type="text"
+                value={typedText}
+                onChange={(e) => setTypedText(e.target.value)}
+                placeholder="Type what happened (e.g. Meghana 4417 22m)..."
+                className="min-h-tap flex-1 rounded-recorder border border-bg/30 bg-bg px-3 text-sm text-text placeholder:text-muted"
+              />
+              <button
+                type="submit"
+                aria-label="Submit typed explanation"
+                className="flex min-h-tap min-w-tap items-center justify-center rounded-recorder bg-bg px-3.5 text-brand"
+              >
+                <Send className="h-5 w-5" />
+              </button>
+            </form>
+          ) : phase === CONVERSATION_STATES.LISTENING ? (
+            <div className="mt-2.5 flex gap-2">
+              <button
+                type="button"
+                onClick={onFinishListeningEarly}
+                className="min-h-tap flex-1 rounded-recorder bg-bg px-3 py-2 text-sm font-bold text-text"
+              >
+                {interimTranscript ? 'Bolna ho gaya · Done' : 'Stop listening'}
+              </button>
+              {demoMode ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSubmitText(
+                      'Meghana Foods Koramangala mein order 4417 ke liye 22 minute se khada hoon.'
+                    )
+                  }
+                  className="min-h-tap rounded-recorder border border-bg/40 bg-bg/15 px-3 py-2 font-mono text-xs font-bold text-bg"
+                >
+                  Demo voice
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {demoMode && phase === CONVERSATION_STATES.LISTENING ? (
+            <button
+              type="button"
+              onClick={onSimulateUnclear}
+              className="mt-2 w-full text-center font-mono text-[11px] font-semibold text-bg/80 underline"
+            >
+              Simulate unclear audio (test retry / unclear save)
+            </button>
+          ) : null}
         </div>
       </div>
 
       <div>
-        <p className="mb-2 font-mono text-[11px] font-bold uppercase tracking-widest text-bg/80">
+        <p className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-bg/80">
           OR TAP EVENT DIRECTLY
         </p>
         <div className="grid grid-cols-2 gap-2">
@@ -183,8 +306,8 @@ export default function PromptTakeover({
               <button
                 key={id}
                 type="button"
-                onClick={() => handleFallbackTap(id)}
-                className={`flex min-h-tap items-center gap-2.5 rounded-recorder bg-bg px-3.5 py-2.5 text-left text-text transition-colors hover:bg-surface ${
+                onClick={() => onFallbackSelect(id)}
+                className={`flex min-h-tap items-center gap-2.5 rounded-recorder bg-bg px-3 py-2 text-left text-text transition-colors hover:bg-surface ${
                   isFullWidth ? 'col-span-2' : ''
                 }`}
               >

@@ -65,6 +65,7 @@ export default function Tape({
           <div className="space-y-4">
             {entries.map((entry) => {
               const meta = EVENT_TYPES[entry.type] || EVENT_TYPES.waiting;
+              const stripeColor = entry.unclear ? '#9A9FA8' : meta.color;
               return (
                 <article key={entry.id} className="relative">
                   <div className="absolute -left-14 top-3 flex w-[46px] items-center justify-end gap-1.5">
@@ -73,21 +74,23 @@ export default function Tape({
                     </span>
                     <span
                       className="h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: meta.color }}
+                      style={{ backgroundColor: stripeColor }}
                     />
                   </div>
 
                   <div
                     className="rounded-recorder border border-border bg-surface p-3.5"
-                    style={{ borderLeftWidth: '4px', borderLeftColor: meta.color }}
+                    style={{ borderLeftWidth: '4px', borderLeftColor: stripeColor }}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <span
                           className="font-mono text-[11px] font-semibold uppercase tracking-wider"
-                          style={{ color: meta.color }}
+                          style={{ color: stripeColor }}
                         >
-                          {language === 'deva' ? meta.hiDeva : meta.hi} · {meta.en}
+                          {entry.unclear
+                            ? 'UNCLEAR · END-OF-SHIFT REVIEW'
+                            : `${language === 'deva' ? meta.hiDeva : meta.hi} · ${meta.en}`}
                         </span>
                         <h2 className="mt-0.5 text-base font-semibold leading-snug text-text">
                           {entry.place}

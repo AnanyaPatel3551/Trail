@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Check, Pencil, MapPin, Hash, Clock, Tag } from 'lucide-react';
+import { Check, Pencil, Mic, MapPin, Hash, Clock, Tag } from 'lucide-react';
 import { EVENT_TYPES } from '../data/sample';
 import BiText from './BiText';
 
 export default function ConfirmCard({
+  isOpen,
   draft,
+  voiceHint,
   onConfirm,
+  onRejectForCorrection,
   onCancel,
   language = 'hinglish',
 }) {
@@ -17,7 +20,7 @@ export default function ConfirmCard({
     setEditing(false);
   }, [draft]);
 
-  if (!draft || !form) return null;
+  if (!isOpen || !draft || !form) return null;
 
   const meta = EVENT_TYPES[form.type] || EVENT_TYPES.waiting;
 
@@ -68,19 +71,36 @@ export default function ConfirmCard({
           <BiText
             hi="Kya yeh sahi hai?"
             hiDeva="क्या यह सही है?"
-            en="Confirm extracted proof"
+            en="Say 'Haan' to seal or 'Nahi' to re-speak"
             language={language}
             hiClassName="text-lg font-bold text-text leading-tight"
             enClassName="text-xs text-muted"
           />
-          <button
-            type="button"
-            onClick={onCancel}
-            className="min-h-tap px-2 font-mono text-xs text-muted hover:text-text"
-          >
-            CANCEL
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setEditing((v) => !v)}
+              aria-label="Edit fields manually"
+              className="flex min-h-tap min-w-tap items-center justify-center rounded-recorder text-muted hover:text-text"
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="min-h-tap px-2 font-mono text-xs text-muted hover:text-text"
+            >
+              CANCEL
+            </button>
+          </div>
         </div>
+
+        {voiceHint ? (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-brand/40 bg-bg px-3 py-1.5 font-mono text-xs text-brand">
+            <Mic className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{voiceHint}</span>
+          </div>
+        ) : null}
 
         <p className="mt-3 rounded-recorder border border-border bg-bg p-3 text-sm leading-snug text-text/90">
           “{form.transcript}”
@@ -176,14 +196,14 @@ export default function ConfirmCard({
 
           <button
             type="button"
-            onClick={() => setEditing((v) => !v)}
+            onClick={onRejectForCorrection}
             className="flex min-h-tap w-full items-center justify-center gap-2 rounded-recorder border border-border bg-bg px-4 py-3 text-text hover:border-text/40"
           >
-            <Pencil className="h-4 w-4 text-muted" />
+            <Mic className="h-4 w-4 text-brand" />
             <BiText
-              hi={editing ? 'Preview dekhein' : 'Nahi, badlo'}
-              hiDeva={editing ? 'प्रीव्यू देखें' : 'नहीं, बदलो'}
-              en={editing ? 'Back to chips' : 'No, edit details'}
+              hi="Nahi, badlo"
+              hiDeva="नहीं, बदलो"
+              en="No, speak correction"
               language={language}
               hiClassName="text-base font-semibold text-text leading-tight"
               enClassName="text-[11px] text-muted leading-tight"
