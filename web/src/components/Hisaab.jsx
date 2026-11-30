@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
-import { FileText, ChevronRight } from 'lucide-react';
-import { EVENT_TYPES } from '../data/sample';
+import { FileText, ChevronRight, Volume2 } from 'lucide-react';
+import { EVENT_TYPES, buildHisaabSpokenSummary } from '../data/sample';
+import { speak } from '../voice/speak';
 import BiText from './BiText';
 
 export default function Hisaab({ entries, stats, language }) {
@@ -28,10 +29,14 @@ export default function Hisaab({ entries, stats, language }) {
 
   const maxCount = Math.max(1, ...breakdown.map((b) => b.count));
 
+  const handleSpeakSummary = () => {
+    speak(buildHisaabSpokenSummary(stats));
+  };
+
   return (
     <div className="flex flex-1 flex-col justify-between overflow-y-auto px-4 pb-5 pt-4">
       <div className="space-y-4">
-        <header className="border-b border-border pb-3">
+        <header className="flex items-center justify-between border-b border-border pb-3">
           <BiText
             hi="Aaj ka Hisaab"
             hiDeva="आज का हिसाब"
@@ -40,23 +45,37 @@ export default function Hisaab({ entries, stats, language }) {
             hiClassName="text-xl font-bold text-text leading-tight"
             enClassName="text-xs text-muted"
           />
+          <button
+            type="button"
+            onClick={handleSpeakSummary}
+            aria-label="Listen to Hisaab summary"
+            className="flex min-h-tap items-center gap-1.5 rounded-recorder border border-border bg-surface px-3 py-2 font-mono text-xs text-text hover:border-brand"
+          >
+            <Volume2 className="h-4 w-4 text-brand" />
+            <span>Sunao</span>
+          </button>
         </header>
 
         <section className="rounded-recorder border border-border bg-surface p-4">
           <p className="font-mono text-[11px] uppercase tracking-widest text-muted">
-            TOTAL DISPUTED LOSS · TODAY
+            WAIT EARNINGS LOSS · {stats.waitingMinutes}M × ₹102/HR
           </p>
           <p className="mt-1 font-mono text-5xl font-bold tracking-tight text-brand">
-            ₹{stats.totalLostInr}
+            ₹{stats.waitLossInr}
+          </p>
+          <p className="mt-1 text-xs text-muted">
+            {stats.penaltyCount > 0
+              ? `${stats.penaltyCount} penalty dispute available · ₹${stats.totalLostInr} deducted/shortfall`
+              : `₹${stats.totalLostInr} disputed deductions / shortfalls`}
           </p>
 
           <div className="mt-4 flex divide-x divide-border border-t border-border pt-3">
             <div className="flex-1 pr-3">
               <p className="font-mono text-2xl font-bold text-text">
-                {stats.totalWaitMin}m
+                {stats.waitingMinutes}m
               </p>
               <p className="text-xs text-muted">
-                {language === 'deva' ? 'कुल रुका समय · Waited' : 'Total waited'}
+                {language === 'deva' ? 'फ़्री इंतज़ार · Waited' : 'Free wait time'}
               </p>
             </div>
             <div className="flex-1 pl-4">
@@ -85,7 +104,10 @@ export default function Hisaab({ entries, stats, language }) {
 
           <div className="space-y-3.5">
             {breakdown.map((item) => {
-              const widthPct = item.count === 0 ? 0 : Math.max(12, Math.round((item.count / maxCount) * 100));
+              const widthPct =
+                item.count === 0
+                  ? 0
+                  : Math.max(12, Math.round((item.count / maxCount) * 100));
               return (
                 <div key={item.id}>
                   <div className="flex items-baseline justify-between text-sm">

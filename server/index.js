@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { extractWithRules } from './brain/rules.js';
 import { extractWithLLM } from './brain/llm.js';
+import { generateComplaint } from './brain/complaint.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +46,12 @@ app.post('/api/extract', async (req, res) => {
     ? await extractWithLLM(text, stop)
     : extractWithRules(text, stop);
 
+  res.json(result);
+});
+
+app.post('/api/complaint', async (req, res) => {
+  const { entries = [], platform = 'Swiggy' } = req.body || {};
+  const result = await generateComplaint({ entries, platform });
   res.json(result);
 });
 

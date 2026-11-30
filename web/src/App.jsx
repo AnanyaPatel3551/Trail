@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   INITIAL_ENTRY_TEMPLATES,
+  buildHisaabSpokenSummary,
   computeShiftStats,
+  formatTime12h,
 } from './data/sample';
 import { verifyChain } from './store/chain';
 import {
@@ -19,6 +21,7 @@ import {
   CONVERSATION_STATES,
   RETRY_PROMPT_TEXT,
   conversationReducer,
+  detectVoiceCommand,
   detectYesNo,
   extract,
   initialConversationState,
@@ -59,9 +62,30 @@ function TrailApp() {
   );
   const [confirmVoiceHint, setConfirmVoiceHint] = useState('');
 
+  // End-of-shift recall state (unclear entries + skipped stops)
+  const [skippedStops, setSkippedStops] = useState([]);
+  const [resolvedUnclearIds, setResolvedUnclearIds] = useState([]);
+  const [recallQueue, setRecallQueue] = useState([]);
+  const [recallTotal, setRecallTotal] = useState(0);
+
   const listenAbortRef = useRef(null);
   const stats = useMemo(() => computeShiftStats(entries), [entries]);
   const latestEntry = entries[entries.length - 1] || null;
+  const activeRecallItem = recallQueue[0] || null;
+
+  const pendingRecallItems = useMemo(() => {
+    const unclear = entries
+      .filter((e) => e.confirmed === false && !resolvedUnclearIds.includes(e.id))
+      .map((e) => ({
+        id: e.id,
+        time: e.time,
+        place: e.place || 'Recorded stop',
+        stopMinutes: Number(e.stopMinutes) || 0,
+        transcript: e.transcript || '',
+        kind: 'unclear',
+      }));
+    return [...unclear, ...skippedStops];
+  }, [entries, resolvedUnclearIds, skippedStops]);
 
   const syncPendingStamps = useCallback(async (currentEntries) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -161,12 +185,40 @@ function TrailApp() {
     []
   );
 
+  const advanceRecallOrFinish = useCallback(
+    (resolvedItem) => {
+      if (!resolvedItem) return;
+      if (resolvedItem.kind === 'unclear') {
+        setResolvedUnclearIds((prev) =>
+          prev.includes(resolvedItem.id) ? prev : [...prev, resolvedItem.id]
+        );
+      } else {
+        setSkippedStops((prev) => prev.filter((s) => s.id !== resolvedItem.id));
+      }
+
+      const remaining = recallQueue.slice(1);
+      setRecallQueue(remaining);
+      if (remaining.length > 0) {
+        dispatch({ type: 'START_PROMPT' });
+      } else {
+        setRecallTotal(0);
+        navigate('/hisaab');
+        speak(buildHisaabSpokenSummary(stats));
+      }
+    },
+    [recallQueue, navigate, stats]
+  );
+
   useEffect(() => {
     const { phase, rawTranscript, retried, correctionMode } = conversation;
 
     if (phase === CONVERSATION_STATES.ASKING) {
       let cancelled = false;
-      speak(ASK_PROMPT_TEXT, { vibrate: true }).then(() => {
+      const question = activeRecallItem
+        ? `${formatTime12h(activeRecallItem.time)} pe ${activeRecallItem.place} par kya hua tha?`
+        : ASK_PROMPT_TEXT;
+
+      speak(question, { vibrate: true }).then(() => {
         if (!cancelled) {
           dispatch({ type: 'PROMPT_SPOKEN' });
         }
@@ -232,9 +284,25 @@ function TrailApp() {
     }
 
     if (phase === CONVERSATION_STATES.UNDERSTANDING) {
+      const command = !activeRecallItem ? detectVoiceCommand(rawTranscript) : null;
+      if (command === 'hisaab') {
+        dispatch({ type: 'RESET' });
+        navigate('/hisaab');
+        speak(buildHisaabSpokenSummary(stats));
+        return undefined;
+      }
+      if (command === 'complaint') {
+        dispatch({ type: 'RESET' });
+        navigate('/complaint');
+        return undefined;
+      }
+
       let cancelled = false;
       const gpsStop = {
-        place: latestEntry?.place || 'Koramangala 5th Block, Bengaluru',
+        place:
+          activeRecallItem?.place ||
+          latestEntry?.place ||
+          'Koramangala 5th Block, Bengaluru',
       };
       extract(rawTranscript, gpsStop).then((extracted) => {
         if (!cancelled) {
@@ -242,8 +310,10 @@ function TrailApp() {
             type: 'UNDERSTANDING_DONE',
             draft: {
               ...extracted,
-              durationMin: extracted.type === 'waiting' ? 22 : 0,
-              time: nowHHMM(),
+              durationMin:
+                activeRecallItem?.stopMinutes ||
+                (extracted.type === 'waiting' ? 22 : 0),
+              time: activeRecallItem?.time || nowHHMM(),
             },
           });
         }
@@ -300,21 +370,34 @@ function TrailApp() {
 
     if (phase === CONVERSATION_STATES.SAVED) {
       const draftToSave = conversation.draft;
+      const currentRecall = activeRecallItem;
       dispatch({ type: 'RESET' });
+
       if (draftToSave) {
         sealAndAppendEntry(draftToSave).then(() => {
-          navigate('/tape');
+          if (currentRecall) {
+            advanceRecallOrFinish(currentRecall);
+          } else {
+            navigate('/tape');
+          }
         });
+      } else if (currentRecall) {
+        advanceRecallOrFinish(currentRecall);
       } else {
         navigate('/tape');
       }
     }
 
     if (phase === CONVERSATION_STATES.SAVED_AS_UNCLEAR) {
+      const currentRecall = activeRecallItem;
       dispatch({ type: 'RESET' });
-      sealAndAppendEntry({ rawTranscript }, { unclear: true }).then(() => {
-        navigate('/tape');
-      });
+      if (currentRecall) {
+        advanceRecallOrFinish(currentRecall);
+      } else {
+        sealAndAppendEntry({ rawTranscript }, { unclear: true }).then(() => {
+          navigate('/tape');
+        });
+      }
     }
 
     return undefined;
@@ -322,8 +405,11 @@ function TrailApp() {
     conversation.phase,
     conversation.retried,
     conversation.correctionMode,
+    activeRecallItem,
     navigate,
     sealAndAppendEntry,
+    advanceRecallOrFinish,
+    stats,
   ]);
 
   const handleCompleteOnboarding = () => {
@@ -335,13 +421,56 @@ function TrailApp() {
 
   const handleOpenPrompt = () => {
     unlockSpeech();
+    setRecallQueue([]);
+    setRecallTotal(0);
     dispatch({ type: 'START_PROMPT' });
+  };
+
+  const handleEndShift = () => {
+    unlockSpeech();
+    if (pendingRecallItems.length > 0) {
+      setRecallQueue(pendingRecallItems);
+      setRecallTotal(pendingRecallItems.length);
+      dispatch({ type: 'START_PROMPT' });
+      return;
+    }
+    navigate('/hisaab');
+    speak(buildHisaabSpokenSummary(stats));
   };
 
   const handleCloseConversation = () => {
     stopSpeaking();
     listenAbortRef.current?.abort();
+    setRecallQueue([]);
+    setRecallTotal(0);
     dispatch({ type: 'RESET' });
+  };
+
+  const handleSkipForLater = () => {
+    stopSpeaking();
+    listenAbortRef.current?.abort();
+    setSkippedStops((prev) => [
+      ...prev,
+      {
+        id: `skip-${Date.now()}`,
+        time: nowHHMM(),
+        place: latestEntry?.place || 'Koramangala 5th Block',
+        stopMinutes: 22,
+        transcript: '',
+        kind: 'skipped',
+      },
+    ]);
+    dispatch({ type: 'RESET' });
+  };
+
+  const handleSkipRecallItem = () => {
+    stopSpeaking();
+    listenAbortRef.current?.abort();
+    const current = activeRecallItem;
+    dispatch({ type: 'RESET' });
+    if (current) {
+      advanceRecallOrFinish(current);
+    }
   };
 
   const handleFallbackSelect = (eventType) => {
@@ -400,6 +529,8 @@ function TrailApp() {
   const handleDemoReset = async () => {
     const clean = await demoResetTape(INITIAL_ENTRY_TEMPLATES);
     setEntries(clean);
+    setSkippedStops([]);
+    setResolvedUnclearIds([]);
     const status = await verifyChain(clean);
     setChainStatus(status);
     await syncPendingStamps(clean);
@@ -409,9 +540,16 @@ function TrailApp() {
     <>
       <PromptTakeover
         conversation={conversation}
+        recallItem={activeRecallItem}
+        recallProgress={{
+          index: recallTotal > 0 ? recallTotal - recallQueue.length : 0,
+          total: recallTotal,
+        }}
         demoMode={demoMode}
         language={language}
         onClose={handleCloseConversation}
+        onSkipForLater={handleSkipForLater}
+        onSkipRecallItem={handleSkipRecallItem}
         onFallbackSelect={handleFallbackSelect}
         onSubmitText={handleSubmitText}
         onFinishListeningEarly={handleFinishListeningEarly}
@@ -449,9 +587,11 @@ function TrailApp() {
                 <Shift
                   stats={stats}
                   latestEntry={latestEntry}
+                  pendingRecallCount={pendingRecallItems.length}
                   demoMode={demoMode}
                   language={language}
                   onOpenPrompt={handleOpenPrompt}
+                  onEndShift={handleEndShift}
                 />
                 <BottomNav language={language} />
               </>

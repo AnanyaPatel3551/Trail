@@ -9,8 +9,9 @@ import {
   Send,
   Mic,
   Volume2,
+  SkipForward,
 } from 'lucide-react';
-import { EVENT_TYPES } from '../data/sample';
+import { EVENT_TYPES, formatTime12h } from '../data/sample';
 import { CONVERSATION_STATES } from '../voice/conversation';
 
 const FALLBACK_BUTTONS = [
@@ -32,9 +33,13 @@ function computeIdleBars(tick) {
 
 export default function PromptTakeover({
   conversation,
+  recallItem,
+  recallProgress,
   demoMode,
   language = 'hinglish',
   onClose,
+  onSkipForLater,
+  onSkipRecallItem,
   onFallbackSelect,
   onSubmitText,
   onFinishListeningEarly,
@@ -145,14 +150,34 @@ export default function PromptTakeover({
 
   if (!isVisible) return null;
 
-  const statusLabel = {
-    [CONVERSATION_STATES.ASKING]: 'ASKING · SPEAKING PROMPT',
-    [CONVERSATION_STATES.LISTENING]: correctionMode
-      ? 'LISTENING · CORRECTION'
-      : 'LISTENING · HI-IN (8S)',
-    [CONVERSATION_STATES.RETRY]: 'RETRY 1/1 · SPEAKING',
-    [CONVERSATION_STATES.UNDERSTANDING]: 'UNDERSTANDING · PARSING',
-  }[phase];
+  const statusLabel = recallItem
+    ? `END-OF-SHIFT RECALL · ${recallProgress.index + 1}/${recallProgress.total}`
+    : {
+        [CONVERSATION_STATES.ASKING]: 'ASKING · SPEAKING PROMPT',
+        [CONVERSATION_STATES.LISTENING]: correctionMode
+          ? 'LISTENING · CORRECTION'
+          : 'LISTENING · HI-IN (8S)',
+        [CONVERSATION_STATES.RETRY]: 'RETRY 1/1 · SPEAKING',
+        [CONVERSATION_STATES.UNDERSTANDING]: 'UNDERSTANDING · PARSING',
+      }[phase];
+
+  const headline = recallItem
+    ? language === 'deva'
+      ? `${formatTime12h(recallItem.time)} पर ${recallItem.place} पर क्या हुआ था?`
+      : `${formatTime12h(recallItem.time)} pe ${recallItem.place} par kya hua tha?`
+    : language === 'deva'
+      ? promptTextDeva
+      : promptText;
+
+  const subline = recallItem
+    ? recallItem.transcript
+      ? `Heard earlier: "${recallItem.transcript}"`
+      : 'Skipped stop — clarify before closing shift'
+    : phase === CONVERSATION_STATES.RETRY
+      ? "Didn't catch that clearly, please speak once more"
+      : correctionMode
+        ? 'Tell me the right details'
+        : "You've been stopped for 22 mins, what happened?";
 
   const handleTextSubmit = (e) => {
     e.preventDefault();
@@ -169,34 +194,47 @@ export default function PromptTakeover({
       aria-label="Voice prompt takeover"
       className="no-print absolute inset-0 z-40 flex flex-col justify-between bg-brand px-5 pb-5 pt-4 text-bg"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="inline-block h-2.5 w-2.5 rounded-full bg-bg" />
           <span className="font-mono text-[11px] font-bold uppercase tracking-widest text-bg">
             {statusLabel}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close voice prompt"
-          className="flex min-h-tap min-w-tap items-center justify-center rounded-recorder border border-bg/30 bg-bg/10 text-bg hover:bg-bg/20"
-        >
-          <X className="h-6 w-6" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {recallItem ? (
+            <button
+              type="button"
+              onClick={onSkipRecallItem}
+              className="flex min-h-tap items-center gap-1 rounded-recorder border border-bg/30 bg-bg/10 px-3 font-mono text-xs font-bold text-bg hover:bg-bg/20"
+            >
+              <span>Skip</span>
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onSkipForLater}
+              className="flex min-h-tap items-center gap-1 rounded-recorder border border-bg/30 bg-bg/10 px-3 font-mono text-[11px] font-bold text-bg hover:bg-bg/20"
+            >
+              <span>Later</span>
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close voice prompt"
+            className="flex min-h-tap min-w-tap items-center justify-center rounded-recorder border border-bg/30 bg-bg/10 text-bg hover:bg-bg/20"
+          >
+            <X className="h-6 w-6" />
+          </button>
+        </div>
       </div>
 
       <div className="my-auto py-2">
-        <h2 className="text-[28px] font-bold leading-tight text-bg">
-          {language === 'deva' ? promptTextDeva : promptText}
-        </h2>
-        <p className="mt-1 text-xs font-semibold text-bg/80">
-          {phase === CONVERSATION_STATES.RETRY
-            ? "Didn't catch that clearly, please speak once more"
-            : correctionMode
-              ? 'Tell me the right details'
-              : "You've been stopped for 22 mins, what happened?"}
-        </p>
+        <h2 className="text-[26px] font-bold leading-tight text-bg">{headline}</h2>
+        <p className="mt-1 text-xs font-semibold text-bg/85">{subline}</p>
 
         <div className="mt-4 rounded-recorder border border-bg/25 bg-bg/10 p-3.5">
           <div className="mb-2 flex items-center justify-between font-mono text-[10px] font-bold uppercase tracking-wider text-bg/80">
@@ -246,7 +284,7 @@ export default function PromptTakeover({
                 type="text"
                 value={typedText}
                 onChange={(e) => setTypedText(e.target.value)}
-                placeholder="Type what happened (e.g. Meghana 4417 22m)..."
+                placeholder="Type what happened or 'aaj ka hisaab'..."
                 className="min-h-tap flex-1 rounded-recorder border border-bg/30 bg-bg px-3 text-sm text-text placeholder:text-muted"
               />
               <button
@@ -283,13 +321,33 @@ export default function PromptTakeover({
           ) : null}
 
           {demoMode && phase === CONVERSATION_STATES.LISTENING ? (
-            <button
-              type="button"
-              onClick={onSimulateUnclear}
-              className="mt-2 w-full text-center font-mono text-[11px] font-semibold text-bg/80 underline"
-            >
-              Simulate unclear audio (test retry / unclear save)
-            </button>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={onSimulateUnclear}
+                className="font-mono text-[11px] font-semibold text-bg/85 underline"
+              >
+                Simulate unclear
+              </button>
+              {!recallItem ? (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSubmitText('aaj ka hisaab')}
+                    className="font-mono text-[11px] font-semibold text-bg/85 underline"
+                  >
+                    Cmd: Hisaab
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSubmitText('complaint banao')}
+                    className="font-mono text-[11px] font-semibold text-bg/85 underline"
+                  >
+                    Cmd: Complaint
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
       </div>

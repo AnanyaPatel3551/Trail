@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Mic, PauseCircle, Navigation, AlertTriangle } from 'lucide-react';
+import {
+  Mic,
+  PauseCircle,
+  Navigation,
+  AlertTriangle,
+  FlagOff,
+} from 'lucide-react';
 import { EVENT_TYPES, RIDER_PROFILE } from '../data/sample';
 import { getSealCode } from '../store/chain';
 import BiText from './BiText';
@@ -13,9 +19,11 @@ function formatClock(totalSeconds) {
 export default function Shift({
   stats,
   latestEntry,
+  pendingRecallCount,
   demoMode,
   language,
   onOpenPrompt,
+  onEndShift,
 }) {
   const [isStopped, setIsStopped] = useState(true);
   const [stopSeconds, setStopSeconds] = useState(12 * 60 + 4);
@@ -55,8 +63,8 @@ export default function Shift({
   const latestColor = latestEntry ? EVENT_TYPES[latestEntry.type]?.color : '#FF5F1F';
 
   return (
-    <div className="flex flex-1 flex-col justify-between overflow-y-auto px-4 pb-5 pt-4">
-      <div className="space-y-4">
+    <div className="flex flex-1 flex-col justify-between overflow-y-auto px-4 pb-4 pt-4">
+      <div className="space-y-3.5">
         <header className="flex items-center justify-between border-b border-border pb-3">
           <div className="flex items-center gap-2">
             <span className="inline-block h-2.5 w-2.5 rounded-full bg-brand" />
@@ -75,7 +83,7 @@ export default function Shift({
           </div>
         </header>
 
-        <section className="rounded-recorder border border-border bg-surface p-5">
+        <section className="rounded-recorder border border-border bg-surface p-4">
           <div className="flex items-center justify-between">
             <span className="font-mono text-xs uppercase tracking-widest text-muted">
               {isStopped ? 'STATIONARY · BLACK BOX ARMED' : 'MOVING · LISTENING'}
@@ -87,7 +95,7 @@ export default function Shift({
           </div>
 
           {isStopped ? (
-            <div className="mt-3">
+            <div className="mt-2.5">
               <div className="flex items-baseline gap-2.5">
                 <span className="text-2xl font-bold text-text">
                   {language === 'deva' ? 'रुके हुए:' : 'Ruke hue:'}
@@ -101,7 +109,7 @@ export default function Shift({
               </p>
             </div>
           ) : (
-            <div className="mt-3">
+            <div className="mt-2.5">
               <h1 className="text-3xl font-bold leading-tight text-text">
                 {language === 'deva' ? 'राइड चल रही है' : 'Ride chal rahi hai'}
               </h1>
@@ -111,7 +119,7 @@ export default function Shift({
             </div>
           )}
 
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-3.5 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={toggleStatus}
@@ -168,19 +176,19 @@ export default function Shift({
           aria-label="Today stats"
           className="flex items-stretch divide-x divide-border rounded-recorder border border-border bg-surface"
         >
-          <div className="flex-1 px-3 py-3.5">
+          <div className="flex-1 px-3 py-3">
             <p className="font-mono text-2xl font-bold text-text">{stats.totalWaitMin}m</p>
             <p className="mt-0.5 text-xs text-muted">
               {language === 'deva' ? 'रुका समय · Wait' : 'Ruka samay · Wait'}
             </p>
           </div>
-          <div className="px-4 py-3.5">
+          <div className="px-4 py-3">
             <p className="font-mono text-2xl font-bold text-text">{stats.totalEntries}</p>
             <p className="mt-0.5 text-xs text-muted">
               {language === 'deva' ? 'क्लिप · Entries' : 'Clips · Entries'}
             </p>
           </div>
-          <div className="flex-1 px-3 py-3.5">
+          <div className="flex-1 px-3 py-3">
             <p className="font-mono text-2xl font-bold text-brand">₹{stats.totalLostInr}</p>
             <p className="mt-0.5 text-xs text-muted">
               {language === 'deva' ? 'नुकसान · Lost' : 'Nuksaan · ₹ Lost'}
@@ -189,7 +197,7 @@ export default function Shift({
         </section>
 
         {latestEntry ? (
-          <section className="rounded-recorder border border-border bg-surface px-4 py-3">
+          <section className="rounded-recorder border border-border bg-surface px-4 py-2.5">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[11px] uppercase tracking-wider text-muted">
                 LAST SEALED CLIP
@@ -198,7 +206,7 @@ export default function Shift({
                 {getSealCode(latestEntry.hash)}
               </span>
             </div>
-            <div className="mt-1.5 flex items-center gap-2.5">
+            <div className="mt-1 flex items-center gap-2.5">
               <span
                 className="h-3 w-1 shrink-0 rounded-full"
                 style={{ backgroundColor: latestColor }}
@@ -210,9 +218,36 @@ export default function Shift({
             </div>
           </section>
         ) : null}
+
+        <button
+          type="button"
+          onClick={onEndShift}
+          className="flex min-h-tap w-full items-center justify-between rounded-recorder border border-border bg-surface px-4 py-2.5 text-left transition-colors hover:border-text/40"
+        >
+          <div className="flex items-center gap-2.5">
+            <FlagOff className="h-4 w-4 text-muted" />
+            <BiText
+              hi="Shift khatam karein"
+              hiDeva="शिफ़्ट खत्म करें"
+              en={
+                pendingRecallCount > 0
+                  ? `End shift (${pendingRecallCount} unclear/skipped stop)`
+                  : 'End shift & review unclear stops'
+              }
+              language={language}
+              hiClassName="text-sm font-semibold text-text leading-tight"
+              enClassName="text-[11px] text-muted leading-tight"
+            />
+          </div>
+          {pendingRecallCount > 0 ? (
+            <span className="rounded bg-event-waiting px-2 py-0.5 font-mono text-xs font-bold text-bg">
+              {pendingRecallCount}
+            </span>
+          ) : null}
+        </button>
       </div>
 
-      <div className="flex flex-col items-center pt-4">
+      <div className="flex flex-col items-center pt-3">
         <button
           type="button"
           onClick={onOpenPrompt}
@@ -221,14 +256,14 @@ export default function Shift({
         >
           <Mic className="h-10 w-10" strokeWidth={2.25} />
         </button>
-        <div className="mt-2.5 text-center">
+        <div className="mt-2 text-center">
           <BiText
             hi="Bolne ke liye dabayein"
             hiDeva="बोलने के लिए दबाएँ"
-            en="Tap to record proof"
+            en="Say: 'Aaj ka hisaab' or 'Complaint banao'"
             language={language}
             hiClassName="text-sm font-semibold text-text"
-            enClassName="text-xs text-muted"
+            enClassName="text-[11px] text-muted"
           />
         </div>
       </div>

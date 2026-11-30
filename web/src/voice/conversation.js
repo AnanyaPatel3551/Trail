@@ -47,6 +47,28 @@ const NO_TOKENS = new Set([
   'गलत',
 ]);
 
+export function detectVoiceCommand(text) {
+  if (!text || typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  if (
+    /\b(aaj\s+ka\s+hisaab|hisaab\s+batao|hisaab|hisab)\b/i.test(trimmed) ||
+    /आज\s+का\s+हिसाब|हिसाब\s+बताओ|हिसाब/.test(trimmed)
+  ) {
+    return 'hisaab';
+  }
+
+  if (
+    /\b(complaint\s+banao|make\s+complaint|complaint)\b/i.test(trimmed) ||
+    /शिकायत\s+बनाओ|कंप्लेंट\s+बनाओ|कम्प्लेंट\s+बनाओ|शिकायत\s+पत्र/.test(trimmed)
+  ) {
+    return 'complaint';
+  }
+
+  return null;
+}
+
 export function detectYesNo(text) {
   if (!text || typeof text !== 'string') return null;
   const tokens = text

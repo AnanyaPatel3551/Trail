@@ -237,40 +237,99 @@ export function formatTime12h(timeStr) {
   return `${hour12}:${mins} ${period}`;
 }
 
+export const COMPLAINT_PLATFORMS = [
+  'Swiggy',
+  'Zomato',
+  'Zepto',
+  'Blinkit',
+  'Karnataka gig worker portal',
+  'Union',
+];
+
+export const ZOMATO_HOURLY_RATE_INR = 102;
+
 export function computeShiftStats(entries) {
   const totalWaitMin = entries.reduce(
     (sum, item) => sum + (Number(item.stopMinutes ?? item.durationMin) || 0),
     0
   );
+  const waitingMinutes = entries.reduce(
+    (sum, item) =>
+      item.type === 'waiting'
+        ? sum + (Number(item.stopMinutes ?? item.durationMin) || 0)
+        : sum,
+    0
+  );
+  const effectiveWaitMinutes = waitingMinutes > 0 ? waitingMinutes : totalWaitMin;
+  const waitLossInr = Math.round(
+    effectiveWaitMinutes * (ZOMATO_HOURLY_RATE_INR / 60)
+  );
+  const penaltyCount = entries.filter((item) => item.type === 'penalty').length;
   const totalLostInr = entries.reduce(
     (sum, item) => sum + (Number(item.amount ?? item.amountInr) || 0),
     0
   );
   return {
     totalWaitMin,
+    waitingMinutes: effectiveWaitMinutes,
+    waitLossInr,
+    penaltyCount,
     totalEntries: entries.length,
     totalLostInr,
   };
 }
 
-export function buildComplaintText(entries, stats, chainVerified) {
+export function buildHisaabSpokenSummary(stats) {
+  const mins = stats.waitingMinutes ?? stats.totalWaitMin ?? 0;
+  const loss = stats.waitLossInr ?? Math.round(mins * (102 / 60));
+  const penaltyPart =
+    stats.penaltyCount > 0
+      ? ` ${stats.penaltyCount === 1 ? 'Ek' : stats.penaltyCount} penalty dispute kar sakte ho.`
+      : '';
+  return `Aaj aapne ${mins} minute free mein wait kiya, lagbhag ${loss} rupaye ka nuksaan.${penaltyPart}`;
+}
+
+export function buildComplaintText(
+  entries,
+  stats,
+  chainVerified,
+  platform = 'Swiggy',
+  verifiedAt = null
+) {
+  const verifiedLabel =
+    verifiedAt ||
+    new Date().toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+
+  const rows = entries.map((e) => {
+    const order = e.orderId || e.order || '----';
+    const mins = Number(e.stopMinutes ?? e.durationMin) || 0;
+    const typeLabel = EVENT_TYPES[e.type]?.en || 'Other';
+    const seal = getSealCode(e.hash);
+    return `${e.time} | ${e.place || 'Unknown'} | ${typeLabel} | ${mins}m | #${order} | ${seal}`;
+  });
+
   const lines = [
-    'OFFICIAL RIDER SHIFT DISPUTE & EVIDENCE RECORD',
-    `Rider: ${RIDER_PROFILE.name} (${RIDER_PROFILE.riderId})`,
-    `Zone: ${RIDER_PROFILE.zone} | Date: ${RIDER_PROFILE.shiftDate}`,
+    `To: ${platform} Partner Grievance & Rider Support`,
+    `From: ${RIDER_PROFILE.name} (${RIDER_PROFILE.riderId}) · ${RIDER_PROFILE.zone}`,
+    `Date: ${RIDER_PROFILE.shiftDate}`,
     '',
-    `Summary: ${stats.totalEntries} sealed events logged during active shift. Total uncompensated stop/wait time: ${stats.totalWaitMin} mins. Total disputed deduction / cash shortfall: Rs. ${stats.totalLostInr}.`,
+    'Subject: Request for Wait-Time Compensation & Penalty Reversal',
     '',
-    'EVIDENCE LOG:',
-    ...entries.map((e) => {
-      const order = e.orderId || e.order || '----';
-      const mins = Number(e.stopMinutes ?? e.durationMin) || 0;
-      const amt = Number(e.amount ?? e.amountInr) || 0;
-      const seal = getSealCode(e.hash);
-      return `${e.time} | ${(EVENT_TYPES[e.type]?.en || 'Other').toUpperCase()} | ${e.place || 'Unknown'} | #${order} | ${mins}m | Rs.${amt} | ${seal}`;
-    }),
+    `Dear ${platform} Team,`,
     '',
-    `STAMP: SEALED · ${stats.totalEntries} entries · ${chainVerified ? 'chain verified' : 'chain broken'}`,
+    `During my delivery shift on ${RIDER_PROFILE.shiftDate}, my Trail black-box log recorded ${stats.totalEntries} verified events totalling ${stats.waitingMinutes ?? stats.totalWaitMin} minutes of uncompensated waiting (approx. Rs. ${stats.waitLossInr} lost earnings at Rs. 102/hr) and Rs. ${stats.totalLostInr} in disputed deductions/shortfalls. Kindly review the tamper-evident log below and credit the due amount.`,
+    '',
+    'EVIDENCE TABLE (Time | Place | Type | Duration | Order | Seal):',
+    ...rows,
+    '',
+    chainVerified
+      ? `Chain verified at ${verifiedLabel}`
+      : `Chain check failed at ${verifiedLabel}`,
+    `SEALED · ${stats.totalEntries} entries · ${chainVerified ? 'chain verified' : 'chain broken'}`,
   ];
   return lines.join('\n');
 }
